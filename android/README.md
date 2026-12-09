@@ -60,6 +60,12 @@ gradle wrapper --gradle-version 8.9
 | `app/.../service/DownloadService.kt` | Foreground Service نوع `dataSync` + WakeLock/WifiLock |
 | `app/.../ui/*` | Compose: لیست دانلودها، افزودن لینک، لغو/حذف |
 
+## ارتقا از نسخهٔ قبلی
+
+نسخهٔ اسکیمای Room به ۲ رسیده (`uri`, `mimeType`). تا پیش از ۱.۰ از
+`fallbackToDestructiveMigration()` استفاده می‌شود، یعنی با نصب APK جدید جدول دانلودها خالی
+می‌شود و باید لینک را دوباره اضافه کنید — فایل‌های قبلی در حافظهٔ خصوصی اپ می‌مانند.
+
 ## پایان دانلود: فایل کجا می‌رود؟
 
 موتور در `filesDir/downloads` (خصوصی، برای resume) می‌نویسد و در پایان:
