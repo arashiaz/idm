@@ -5,6 +5,14 @@ on:
     branches: ["**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish the debug APK as a pre-release (downloadable on a phone)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
 
 concurrency:
   group: android-${{ github.ref }}
@@ -83,3 +91,17 @@ jobs:
           name: idm-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: ignore
+
+      - name: Publish pre-release with the APK
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: debug-${{ github.run_number }}
+          name: "IDM debug build ${{ github.run_number }}"
+          prerelease: true
+          body: |
+            Automatic debug build of `${{ github.sha }}`.
+
+            Adaptive download engine: multi-connection with a hill-climbing controller,
+            resumable via a Room journal, single-connection fallback on HTTP 429.
+          files: android/app/build/outputs/apk/debug/*.apk
