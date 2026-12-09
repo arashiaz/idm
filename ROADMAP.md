@@ -17,8 +17,9 @@
 | تست‌های رفتاری | ✅ ۱۱ تست (`python3 -m unittest discover -s tests`) |
 | بنچمارک قابل بازتولید با سرور throttle‌شده | ✅ `docs/benchmark-results.md` |
 | پورت Kotlin منطق خالص (`android/core`) | ✅ کامپایل با Kotlin 2.5 + ۳۷ چک (`scripts/verify-core.sh`) |
-| اسکلت اپ اندروید (شبکه، موتور، سرویس، Room، Compose) | ✅ سورس؛ موتور و شبکه تایپ‌چک شده |
-| APK اندروید | ⛔ Android SDK در این محیط در دسترس نیست؛ عمداً ادعا نمی‌کنم |
+| اسکلت اپ اندروید (شبکه، موتور، سرویس، Room، Compose) | ✅ سورس + کامپایل کامل در GitHub Actions |
+| APK دیباگ | ✅ در CI ساخته می‌شود (artifact `idm-debug-apk`، حدود ۹MB) |
+| اجرا/تست روی دستگاه واقعی | ⛔ انجام نشده |
 
 اعداد فاز ۰ (۴MB، سرور با سقف ۵۱۲KB/s برای هر اتصال):
 
@@ -32,9 +33,10 @@
 
 ### تولچین در این محیط
 
-`dl.google.com`، Maven Central و Gradle بسته‌اند، پس: JDK از PyPI (`jdk4py`) و کامپایلر Kotlin از
-npm (`kotlin-compiler`) نصب می‌شود (`scripts/toolchain-env.sh`). Android SDK در دسترس نیست، بنابراین
-بیلد APK اینجا ممکن نیست — اما منطق مشترک و موتور واقعاً کامپایل می‌شوند.
+`dl.google.com`، Maven Central و Gradle از سندباکس بسته‌اند، پس: JDK از PyPI (`jdk4py`) و کامپایلر
+Kotlin از npm (`kotlin-compiler`) نصب می‌شود (`scripts/toolchain-env.sh`) و منطق مشترک همان‌جا
+کامپایل/تست می‌شود. بیلد کامل اندروید (SDK، Room/KSP، Compose، APK) در **GitHub Actions** انجام
+می‌شود؛ همان workflow `android` که artifact قابل نصب تولید می‌کند.
 
 ---
 
@@ -110,8 +112,8 @@ npm (`kotlin-compiler`) نصب می‌شود (`scripts/toolchain-env.sh`). Andro
 * ✅ پورت `AdaptiveConcurrencyController` + `ChunkScheduler` + `DownloadEngine` + `FileSink` با OkHttp.
 * ✅ `DownloadService` (Foreground, `dataSync`), Room journal, صفحهٔ Compose.
 * ✅ `android/core` با kotlinc کامپایل و در ۳۷ چک تأیید شد؛ موتور/شبکه با استاب تایپ‌چک شد.
-* ⏳ باقی‌مانده: تست موتور با `MockWebServer`، بیلد روی دستگاه، تنظیم `MediaStore`.
-* ⏳ `service/data/ui` هنوز کامپایل نشده (نیازمند Android SDK) — اولین بیلد در Studio.
+* ✅ بیلد کامل APK در CI (`android` workflow) و اجرای `:core:test` با Gradle.
+* ⏳ باقی‌مانده: تست موتور با `MockWebServer`، اجرا روی دستگاه، تنظیم `MediaStore`.
 
 **پذیرش:** روی دستگاه، یک فایل ۱۰۰MB از سرور تست throttle‌شده ≥ ۲٫۵× تک‌اتصال، SHA-256 درست.
 

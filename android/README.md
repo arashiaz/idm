@@ -14,10 +14,19 @@ android/
 
 | بخش | وضعیت |
 |---|---|
-| `core` (کنترل تطبیقی، Chunk، ChunkPlan) | ✅ همین‌جا با kotlinc کامپایل و ۳۷ چک اجرا شد (`scripts/verify-core.sh`) |
-| `app/net` و `app/engine` (موتور، صف، FileSink) | ✅ با استاب‌های OkHttp/coroutines تایپ‌چک شد (`scripts/typecheck-engine.sh`) |
-| `app/service`, `app/data`, `app/ui` | ⚠️ فقط پارس شده؛ بیلد واقعی نیاز به Android SDK + Google Maven دارد که در این محیط بسته است |
-| APK / اجرا روی دستگاه | ⛔ اینجا انجام نشده |
+| `core` (کنترل تطبیقی، Chunk، ChunkPlan) | ✅ kotlinc داخل سندباکس + `gradle :core:test` در CI |
+| `app/net` و `app/engine` | ✅ تایپ‌چک با استاب + کامپایل کامل در CI |
+| `app/service`, `app/data`, `app/ui` | ✅ در CI با Android SDK واقعی کامپایل شدند (Room/KSP و Compose هم) |
+| APK دیباگ | ✅ در GitHub Actions ساخته می‌شود (artifact: `idm-debug-apk`) |
+| اجرا روی دستگاه واقعی | ⛔ هنوز انجام نشده — اولین نصب با شما |
+
+## گرفتن APK بدون بیلد محلی
+
+از صفحهٔ Actions همین ریپو → workflow **android** → آخرین اجرای موفق → پایین صفحه،
+بخش **Artifacts** → `idm-debug-apk`. (APK امضای debug دارد و روی هر گوشی نصب می‌شود.)
+
+برای ساخت یک pre-release با APK قابل دانلود، پیام کامیت را با `[release]` تمام کنید؛
+workflow خودش release می‌سازد.
 
 ## بیلد کردن (روی سیستم خودتان)
 
@@ -60,6 +69,6 @@ gradle wrapper --gradle-version 8.9
 5. **سیاست شبکه**: توقف روی دادهٔ همراه برای فایل‌های بزرگ (`NetworkPolicy` آماده است).
 6. **UI سرعت/ETA زنده**: `DownloadProgress` سرعت دارد؛ جدول Room آن را ذخیره نمی‌کند.
 
-> نکتهٔ مهم: هیچ‌کدام از کدهای `service/data/ui` در این محیط کامپایل نشده‌اند. اولین بیلد
-> ممکن است چند خطای کوچک (import/نسخهٔ API) داشته باشد؛ لطفاً خروجی بیلد را بفرستید تا
-> همان‌جا درستش کنم.
+> نکته: بیلد CI سبز است، اما «کامپایل می‌شود» با «روی دستگاه درست کار می‌کند» یکی نیست.
+> اولین نقاطی که باید روی گوشی بررسی شوند: مجوز نوتیفیکیشن (Android 13+)، رفتار سرویس
+> `dataSync` روی Android 14، و اینکه فایل نهایی پس از rename در `filesDir/downloads` دیده شود.
