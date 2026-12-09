@@ -23,11 +23,18 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install platform and build tools
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      # ubuntu-latest ships an Android SDK; the setup-android action is skipped on purpose.
+      - name: Configure Android SDK
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "using SDK at $SDK"
+          ls "$SDK" || true
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" >/dev/null
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -35,11 +42,29 @@ jobs:
 
       - name: Core unit tests (JVM)
         working-directory: android
-        run: gradle :core:test --no-daemon
+        run: |
+          set +e
+          gradle :core:test --no-daemon --console=plain --stacktrace 2>&1 | tee /tmp/core-test.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "^e: |error:|FAILED|Caused by" /tmp/core-test.log | head -15 | while IFS= read -r line; do
+              echo "::error title=core-test::${line}"
+            done
+          fi
+          exit "$status"
 
       - name: Assemble debug APK
         working-directory: android
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          set +e
+          gradle :app:assembleDebug --no-daemon --console=plain --stacktrace 2>&1 | tee /tmp/assemble.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "^e: |error:|FAILED|Caused by|What went wrong" /tmp/assemble.log | head -25 | while IFS= read -r line; do
+              echo "::error title=assemble::${line}"
+            done
+          fi
+          exit "$status"
 
       - name: Upload debug APK
         if: always()
@@ -47,15 +72,4 @@ jobs:
         with:
           name: idm-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: ignore
-
-      - name: Upload build reports
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-reports
-          path: |
-            android/app/build/reports/**
-            android/core/build/reports/**
-            android/build/reports/**
           if-no-files-found: ignore
