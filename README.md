@@ -1,4 +1,8 @@
-# idm — دانلودمنیجر تطبیقی (هستهٔ مرجع + نقشه راه اندروید)
+# idm — دانلودمنیجر تطبیقی (هستهٔ مرجع + اپ اندروید)
+
+[![android](https://github.com/arashiaz/idm/actions/workflows/android-build.yml/badge.svg?branch=arena/adf17a2a-idm)](https://github.com/arashiaz/idm/actions/workflows/android-build.yml)
+[![ci](https://github.com/arashiaz/idm/actions/workflows/ci.yml/badge.svg?branch=arena/adf17a2a-idm)](https://github.com/arashiaz/idm/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/arashiaz/idm?include_prereleases&label=APK)](https://github.com/arashiaz/idm/releases)
 
 هدف این پروژه ساختن دانلودمنیجری است که در **سرعت** از نمونه‌های موجود (مثل ADM اندروید) جلو بزند،
 بدون این‌که در شبکهٔ سالم یا روی باتری بدتر باشد. ایدهٔ اصلی ساده است:
@@ -30,8 +34,9 @@
   منطق خالص همین‌جا (سندباکس) هم با Kotlin 2.5 در ۳۷ چک تأیید شده است.
   اجرا روی دستگاه واقعی هنوز انجام نشده.
 
-APK در مخزن کامیت نمی‌شود؛ در CI ساخته می‌شود (Actions → workflow `android` → artifact
-`idm-debug-apk`). در سندباکس این محیط، `dl.google.com`/Maven/Gradle بسته‌اند، بنابراین JDK را از
+APK در مخزن کامیت نمی‌شود؛ در CI ساخته می‌شود. آخرین APK قابل نصب:
+[Releases](https://github.com/arashiaz/idm/releases) (پیش‌انتشار `debug-*`) یا Actions → workflow
+`android` → artifact `idm-debug-apk`. در سندباکس این محیط، `dl.google.com`/Maven/Gradle بسته‌اند، بنابراین JDK را از
 PyPI و کامپایلر Kotlin را از npm نصب کردم و منطق خالص را همان‌جا تست می‌کنم؛ بیلد کامل اندروید
 کار GitHub Actions است. اجرای اپ روی گوشی هنوز تست نشده و ادعایش را نمی‌کنم.
 
