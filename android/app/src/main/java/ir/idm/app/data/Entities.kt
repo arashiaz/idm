@@ -16,6 +16,10 @@ data class DownloadEntity(
     val etag: String? = null,
     val state: String = "QUEUED",
     val connections: Int = 0,
+    /** Measured after the run, so "was it fast?" is answered with data, not a feeling. */
+    val averageBps: Double = 0.0,
+    val peakConnections: Int = 0,
+    val fallbackReason: String? = null,
     val error: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),

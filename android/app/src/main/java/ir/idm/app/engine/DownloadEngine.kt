@@ -1,5 +1,6 @@
 package ir.idm.app.engine
 
+import android.util.Log
 import ir.idm.app.net.HttpSource
 import ir.idm.core.Chunk
 import ir.idm.core.ChunkPlan
@@ -26,6 +27,8 @@ import kotlin.math.min
 
 class DownloadCancelledException : Exception("download cancelled")
 
+private const val TAG = "IDM"
+
 /**
  * The adaptive download engine (Android side).
  *
@@ -33,7 +36,8 @@ class DownloadCancelledException : Exception("download cancelled")
  *  * workers own a byte range at a time and pull chunks from [ChunkScheduler];
  *  * [AdaptiveConcurrencyController] decides how many workers should exist;
  *  * progress is journaled so a killed process resumes from exact offsets;
- *  * 429/403 replays the run with a single connection, resuming from the journal.
+ *  * 429/403 walks a ladder (half, quarter, single) instead of collapsing to one
+ *    connection immediately, and honours Retry-After.
  */
 class DownloadEngine(
     private val source: HttpSource,
@@ -59,22 +63,34 @@ class DownloadEngine(
         destination: File,
         headers: Map<String, String> = emptyMap(),
     ): DownloadResult {
-        var attempt = 0
-        var forceSingle = false
+        val ladder = if (adaptive) {
+            listOf(maxOf(1, maxConnections / 2), maxOf(1, maxConnections / 4), 1).distinct()
+        } else {
+            listOf(1)
+        }
+        var step = 0
+        var forcedConnections: Int? = null
         var fallbackReason: String? = null
+        var rangeAllowed = true
+
         while (true) {
             try {
-                return runOnce(url, destination, headers, forceSingle, fallbackReason)
+                return runOnce(url, destination, headers, forcedConnections, fallbackReason, rangeAllowed)
             } catch (refused: ParallelRefusedException) {
-                if (forceSingle || attempt >= 1) throw refused
-                fallbackReason = "server refused parallel connections (HTTP ${refused.status})"
-                forceSingle = true
-                attempt += 1
+                if (step >= ladder.size) throw refused
+                forcedConnections = ladder[step]
+                step += 1
+                val waitMs = ((refused.retryAfterSeconds ?: 0L) * 1000L).coerceIn(300L, 10_000L)
+                fallbackReason = "server refused parallel connections (HTTP ${refused.status}); " +
+                    "continued with $forcedConnections connection(s)"
+                Log.i(TAG, "parallel refused (${refused.status}); retrying with $forcedConnections in ${waitMs}ms")
+                delay(waitMs)
             } catch (unsupported: RangeUnsupportedException) {
-                if (forceSingle || attempt >= 1) throw unsupported
-                fallbackReason = "server does not honour Range"
-                forceSingle = true
-                attempt += 1
+                if (!rangeAllowed) throw unsupported
+                rangeAllowed = false
+                forcedConnections = 1
+                fallbackReason = "server does not honour Range; single stream"
+                Log.i(TAG, "range unsupported; falling back to a single stream")
             }
         }
     }
@@ -84,14 +100,22 @@ class DownloadEngine(
         url: String,
         destination: File,
         headers: Map<String, String>,
-        forceSingle: Boolean,
+        forcedConnections: Int?,
         fallbackReason: String?,
+        rangeAllowed: Boolean,
     ): DownloadResult = coroutineScope {
         ensureActive()
         val startedNanos = System.nanoTime()
         val info = source.probe(url, headers)
         val length = info.contentLength
-        val useRange = info.acceptRanges && length != null && !forceSingle
+        val useRange = info.acceptRanges && length != null && rangeAllowed
+        val effectiveMax = forcedConnections ?: maxConnections
+        val effectiveAdaptive = adaptive && forcedConnections == null
+        Log.i(
+            TAG,
+            "probe ${info.finalUrl}: length=$length ranges=${info.acceptRanges} " +
+                "etag=${info.etag?.take(24)} max=$effectiveMax adaptive=$effectiveAdaptive",
+        )
         val effectiveMinChunk = ChunkPlan.chooseMinChunkSize(length, minChunkSize)
 
         val partFile = File(destination.parentFile, destination.name + ".part")
@@ -102,7 +126,12 @@ class DownloadEngine(
             journal.clear(info.finalUrl)
             if (partFile.exists()) partFile.delete()
         }
-        val chunks = restored ?: planFresh(info, useRange, effectiveMinChunk, if (adaptive) 3 else maxConnections)
+        val initialTarget = when {
+            forcedConnections != null -> forcedConnections
+            length != null && length >= 2L * 1024 * 1024 -> 4
+            else -> 2
+        }
+        val chunks = restored ?: planFresh(info, useRange, effectiveMinChunk, initialTarget)
         val resumedBytes = chunks.sumOf { chunk ->
             if (chunk.done) (chunk.end ?: 0L) - chunk.start else chunk.progress - chunk.start
         }
@@ -111,25 +140,25 @@ class DownloadEngine(
         sink.preallocate(length)
 
         val maxAvailable = if (length == null) 1 else maxOf(1L, length / effectiveMinChunk).toInt()
-        val controller = if (adaptive) {
+        val controller = if (effectiveAdaptive) {
             AdaptiveConcurrencyController(
                 minConnections = minConnections,
-                maxConnections = maxConnections,
-                initialConnections = 3,
+                maxConnections = effectiveMax,
+                initialConnections = initialTarget,
                 maxAvailableConnections = maxAvailable,
             )
         } else {
             null
         }
-        val initialTarget = controller?.targetConnections
-            ?: min(maxConnections, maxAvailable).coerceAtLeast(1)
-        val scheduler = ChunkScheduler(chunks, effectiveMinChunk, initialTarget)
+        val startTarget = controller?.targetConnections
+            ?: min(effectiveMax, maxAvailable).coerceAtLeast(1)
+        val scheduler = ChunkScheduler(chunks, effectiveMinChunk, startTarget)
 
         val downloaded = AtomicLong(0L)
         val workers = mutableListOf<Job>()
 
         fun ensureWorkers(target: Int) {
-            val wanted = min(target, maxConnections)
+            val wanted = min(target, effectiveMax)
             while (scheduler.aliveWorkers < wanted) {
                 scheduler.workerEnter()
                 workers += launch(Dispatchers.IO) {
@@ -144,7 +173,7 @@ class DownloadEngine(
         var lastProgress = 0L
 
         try {
-            ensureWorkers(initialTarget)
+            ensureWorkers(startTarget)
             while (true) {
                 delay(100)
                 if (scheduler.failure != null) break
@@ -159,6 +188,10 @@ class DownloadEngine(
 
                 if (controller != null) {
                     val decision = controller.tick(speed, now)
+                    if (decision.action != ir.idm.core.ControllerAction.HOLD) {
+                        Log.d(TAG, "controller ${decision.action} -> ${decision.targetConnections} " +
+                            "(${String.format("%.2f", speed / 1048576)} MB/s)")
+                    }
                     if (decision.targetConnections != scheduler.target) {
                         scheduler.setTarget(decision.targetConnections)
                     }
@@ -210,6 +243,12 @@ class DownloadEngine(
         }
         journal.clear(info.finalUrl)
 
+        Log.i(
+            TAG,
+            "done ${info.finalUrl}: ${written}B in ${String.format("%.2f", elapsed)}s " +
+                "avg=${String.format("%.2f", written / elapsed.coerceAtLeast(0.001) / 1048576)}MB/s " +
+                "peak=${scheduler.peakConnections} fallback=$fallbackReason",
+        )
         DownloadResult(
             state = DownloadState.COMPLETED,
             file = destination.absolutePath,

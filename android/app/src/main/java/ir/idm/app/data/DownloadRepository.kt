@@ -57,6 +57,9 @@ class DownloadRepository(
         state: DownloadState,
         downloaded: Long,
         uri: String? = null,
+        averageBps: Double = 0.0,
+        peakConnections: Int = 0,
+        fallbackReason: String? = null,
         error: String? = null,
     ) {
         val current = dao.find(id) ?: return
@@ -65,6 +68,9 @@ class DownloadRepository(
                 state = state.name,
                 downloadedBytes = downloaded,
                 uri = uri ?: current.uri,
+                averageBps = averageBps,
+                peakConnections = peakConnections,
+                fallbackReason = fallbackReason,
                 error = error,
                 connections = 0,
                 updatedAt = System.currentTimeMillis(),

@@ -36,7 +36,11 @@ class HttpSource(
 
         client.newCall(request).execute().use { response ->
             if (response.code == 429 || response.code == 403 || response.code == 503) {
-                throw ParallelRefusedException("probe refused with HTTP ${response.code}", response.code)
+                throw ParallelRefusedException(
+                    "probe refused with HTTP ${response.code}",
+                    response.code,
+                    retryAfter(response),
+                )
             }
             if (!response.isSuccessful && response.code != 416) {
                 throw IOException("probe failed with HTTP ${response.code}")
@@ -88,8 +92,13 @@ class HttpSource(
             }
             response.code == 429 || response.code == 403 || response.code == 503 -> {
                 val status = response.code
+                val retryAfter = retryAfter(response)
                 response.close()
-                throw ParallelRefusedException("server refused parallel connection (HTTP $status)", status)
+                throw ParallelRefusedException(
+                    "server refused parallel connection (HTTP $status)",
+                    status,
+                    retryAfter,
+                )
             }
             else -> {
                 val status = response.code
@@ -98,6 +107,9 @@ class HttpSource(
             }
         }
     }
+
+    private fun retryAfter(response: Response): Long? =
+        response.header("Retry-After")?.trim()?.toLongOrNull()
 
     private fun parseTotalLength(contentRange: String): Long? {
         val total = contentRange.substringAfterLast('/', "").trim()

@@ -129,17 +129,34 @@ class DownloadService : Service() {
                 entity.fileName,
                 entity.mimeType,
             )
-            repository.markFinished(id, result.state, result.bytesWritten, published?.toString())
+            repository.markFinished(
+                id = id,
+                state = result.state,
+                downloaded = result.bytesWritten,
+                uri = published?.toString(),
+                averageBps = result.averageBytesPerSecond,
+                peakConnections = result.peakConnections,
+                fallbackReason = result.fallbackReason,
+            )
             if (published == null) {
                 repository.markFinished(
-                    id,
-                    DownloadState.FAILED,
-                    result.bytesWritten,
+                    id = id,
+                    state = DownloadState.FAILED,
+                    downloaded = result.bytesWritten,
+                    averageBps = result.averageBytesPerSecond,
+                    peakConnections = result.peakConnections,
                     error = "downloaded, but could not be published to Downloads",
                 )
             }
         } else {
-            repository.markFinished(id, result.state, result.bytesWritten, error = result.fallbackReason)
+            repository.markFinished(
+                id = id,
+                state = result.state,
+                downloaded = result.bytesWritten,
+                averageBps = result.averageBytesPerSecond,
+                peakConnections = result.peakConnections,
+                fallbackReason = result.fallbackReason,
+            )
         }
 
         stopForegroundCompat()

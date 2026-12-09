@@ -80,7 +80,11 @@ class InMemoryJournal : Journal {
 }
 
 /** Thrown when the server refuses parallel connections (429/403/503). */
-class ParallelRefusedException(message: String, val status: Int) : java.io.IOException(message)
+class ParallelRefusedException(
+    message: String,
+    val status: Int,
+    val retryAfterSeconds: Long? = null,
+) : java.io.IOException(message)
 
 /** Thrown when the server ignored `Range` and answered 200 with the whole body. */
 class RangeUnsupportedException(message: String) : java.io.IOException(message)

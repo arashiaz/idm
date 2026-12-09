@@ -97,6 +97,18 @@ private fun DownloadCard(
                 },
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (download.averageBps > 0) {
+                Text(
+                    buildString {
+                        append("%.2f MB/s".format(download.averageBps / 1e6))
+                        if (download.peakConnections > 0) append("  ·  peak ${download.peakConnections} conns")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            download.fallbackReason?.let {
+                Text("note: $it", style = MaterialTheme.typography.bodySmall)
+            }
             if (fraction != null) {
                 LinearProgressIndicator(
                     progress = { fraction },
