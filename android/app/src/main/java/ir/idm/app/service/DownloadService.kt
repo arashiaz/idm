@@ -9,6 +9,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import ir.idm.app.IdmApp
+import ir.idm.app.R
 import ir.idm.app.engine.DownloadEngine
 import ir.idm.app.engine.DownloadCancelledException
 import ir.idm.app.net.HttpSource
