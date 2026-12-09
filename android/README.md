@@ -56,9 +56,23 @@ gradle wrapper --gradle-version 8.9
 | `app/.../engine/ChunkScheduler.kt` | صف قطعه‌ها + work stealing |
 | `app/.../engine/FileSink.kt` | نوشتن موقعیتی با `FileChannel` (بدون seek race) |
 | `app/.../engine/DownloadEngine.kt` | ارکستراسیون: probe، resume، کارگرها، ژورنال، fallback ۴۲۹ |
-| `app/.../data/*` | Room (صف + جدول قطعه‌ها به‌عنوان ژورنال) |
+| `app/.../data/*` | Room (صف + جدول قطعه‌ها به‌عنوان ژورنال)، `MediaPublisher`، `FileNames` |
 | `app/.../service/DownloadService.kt` | Foreground Service نوع `dataSync` + WakeLock/WifiLock |
 | `app/.../ui/*` | Compose: لیست دانلودها، افزودن لینک، لغو/حذف |
+
+## پایان دانلود: فایل کجا می‌رود؟
+
+موتور در `filesDir/downloads` (خصوصی، برای resume) می‌نویسد و در پایان:
+
+* **Android 10+**: فایل به `MediaStore.Downloads` منتقل می‌شود (`Downloads/` عمومی، با
+  `IS_PENDING` تا نیمه‌کاره دیده نشود) → در فایل‌منیجر و پخش‌کننده‌ها دیده و باز می‌شود.
+* **Android 8/9**: به `getExternalFilesDir(DIRECTORY_DOWNLOADS)` منتقل و با `FileProvider`
+  باز می‌شود.
+
+دکمهٔ **Open** در لیست، با `ACTION_VIEW` و همان `content://` باز می‌کند.
+
+نام فایل هم URL-decode می‌شود (`Garsha%20Rezai.mp3` → `Garsha Rezai.mp3`) و کاراکترهای
+غیرمجاز حذف می‌شوند.
 
 ## کارهای باقی‌مانده در فاز ۱ و ۲
 

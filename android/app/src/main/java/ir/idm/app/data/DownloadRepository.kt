@@ -12,24 +12,64 @@ class DownloadRepository(
 ) {
     val downloads: Flow<List<DownloadEntity>> = dao.observeAll()
 
-    suspend fun enqueue(url: String, fileName: String): Long =
-        dao.insert(DownloadEntity(url = url, fileName = fileName, state = DownloadState.QUEUED.name))
+    suspend fun enqueue(url: String, fileName: String, mimeType: String): Long =
+        dao.insert(
+            DownloadEntity(
+                url = url,
+                fileName = fileName,
+                mimeType = mimeType,
+                state = DownloadState.QUEUED.name,
+            )
+        )
 
     suspend fun find(id: Long): DownloadEntity? = dao.find(id)
 
     suspend fun markRunning(id: Long, totalBytes: Long?, etag: String?) {
         val current = dao.find(id) ?: return
-        dao.update(current.copy(state = DownloadState.RUNNING.name, totalBytes = totalBytes, etag = etag, error = null, updatedAt = System.currentTimeMillis()))
+        dao.update(
+            current.copy(
+                state = DownloadState.RUNNING.name,
+                totalBytes = totalBytes ?: current.totalBytes,
+                etag = etag ?: current.etag,
+                error = null,
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
     }
 
+    /** Progress must never resurrect a finished/failed row. */
     suspend fun updateProgress(id: Long, downloaded: Long, totalBytes: Long?, connections: Int) {
         val current = dao.find(id) ?: return
-        dao.update(current.copy(downloadedBytes = downloaded, totalBytes = totalBytes ?: current.totalBytes, connections = connections, updatedAt = System.currentTimeMillis()))
+        if (current.state == DownloadState.COMPLETED.name || current.state == DownloadState.FAILED.name) return
+        dao.update(
+            current.copy(
+                downloadedBytes = downloaded,
+                totalBytes = totalBytes ?: current.totalBytes,
+                connections = connections,
+                state = DownloadState.RUNNING.name,
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
     }
 
-    suspend fun markFinished(id: Long, state: DownloadState, downloaded: Long, error: String? = null) {
+    suspend fun markFinished(
+        id: Long,
+        state: DownloadState,
+        downloaded: Long,
+        uri: String? = null,
+        error: String? = null,
+    ) {
         val current = dao.find(id) ?: return
-        dao.update(current.copy(state = state.name, downloadedBytes = downloaded, error = error, connections = 0, updatedAt = System.currentTimeMillis()))
+        dao.update(
+            current.copy(
+                state = state.name,
+                downloadedBytes = downloaded,
+                uri = uri ?: current.uri,
+                error = error,
+                connections = 0,
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
     }
 
     suspend fun remove(id: Long) {
@@ -39,5 +79,6 @@ class DownloadRepository(
 
     fun journalFor(id: Long): Journal = RoomJournal(dao, id)
 
+    /** Private, resume-friendly working directory (the file is published on completion). */
     fun downloadDir(): File = File(appContext.filesDir, "downloads").apply { mkdirs() }
 }

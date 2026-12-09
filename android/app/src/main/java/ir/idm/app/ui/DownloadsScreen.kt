@@ -63,6 +63,7 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = viewModel()) {
                 items(downloads, key = { it.id }) { download ->
                     DownloadCard(
                         download = download,
+                        onOpen = { viewModel.open(download) },
                         onCancel = { viewModel.cancel(download.id) },
                         onRemove = { viewModel.remove(download.id) },
                     )
@@ -73,7 +74,12 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = viewModel()) {
 }
 
 @Composable
-private fun DownloadCard(download: DownloadEntity, onCancel: () -> Unit, onRemove: () -> Unit) {
+private fun DownloadCard(
+    download: DownloadEntity,
+    onOpen: () -> Unit,
+    onCancel: () -> Unit,
+    onRemove: () -> Unit,
+) {
     val total = download.totalBytes
     val fraction = remember(download.downloadedBytes, total) {
         if (total != null && total > 0) (download.downloadedBytes.toFloat() / total).coerceIn(0f, 1f) else null
@@ -99,7 +105,10 @@ private fun DownloadCard(download: DownloadEntity, onCancel: () -> Unit, onRemov
             }
             download.error?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                if (download.state == DownloadState.RUNNING.name) {
+                if (download.uri != null && download.state == DownloadState.COMPLETED.name) {
+                    TextButton(onClick = onOpen) { Text("Open") }
+                }
+                if (download.state == DownloadState.RUNNING.name || download.state == DownloadState.QUEUED.name) {
                     TextButton(onClick = onCancel) { Text("Cancel") }
                 } else {
                     TextButton(onClick = onRemove) { Text("Remove") }

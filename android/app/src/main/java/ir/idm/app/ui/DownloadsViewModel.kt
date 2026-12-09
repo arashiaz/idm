@@ -1,10 +1,14 @@
 package ir.idm.app.ui
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ir.idm.app.IdmApp
 import ir.idm.app.data.DownloadEntity
+import ir.idm.app.data.FileNames
+import ir.idm.app.data.MimeTypes
 import ir.idm.app.service.DownloadService
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,10 +30,19 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         if (url.isEmpty()) return
         val context = getApplication<Application>()
         viewModelScope.launch {
-            val name = url.substringAfterLast('/').substringBefore('?').ifBlank { "download.bin" }
-            val id = repository.enqueue(url, name)
+            val name = FileNames.fromUrl(url)
+            val id = repository.enqueue(url, name, MimeTypes.forName(name))
             DownloadService.start(context, id, url)
         }
+    }
+
+    fun open(download: DownloadEntity) {
+        val uri = download.uri ?: return
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse(uri), download.mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { getApplication<Application>().startActivity(intent) }
     }
 
     fun cancel(id: Long) {

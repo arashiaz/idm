@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [DownloadEntity::class, ChunkEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class IdmDatabase : RoomDatabase() {
@@ -22,7 +22,11 @@ abstract class IdmDatabase : RoomDatabase() {
                 context.applicationContext,
                 IdmDatabase::class.java,
                 "idm.db",
-            ).build().also { instance = it }
+            )
+                // Pre-1.0: schema changes are allowed to drop local state.
+                .fallbackToDestructiveMigration()
+                .build()
+                .also { instance = it }
         }
     }
 }

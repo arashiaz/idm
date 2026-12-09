@@ -10,6 +10,7 @@ import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import ir.idm.app.IdmApp
 import ir.idm.app.R
+import ir.idm.app.data.MediaPublisher
 import ir.idm.app.engine.DownloadEngine
 import ir.idm.app.engine.DownloadCancelledException
 import ir.idm.app.net.HttpSource
@@ -23,6 +24,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -88,13 +90,18 @@ class DownloadService : Service() {
 
         val destination = File(repository.downloadDir(), entity.fileName)
         val lastUpdate = AtomicLong(0L)
+        val finished = AtomicBoolean(false)
+
+        repository.markRunning(id, entity.totalBytes, entity.etag)
 
         val engine = DownloadEngine(
             source = HttpSource(app.httpClient),
             journal = repository.journalFor(id),
             scope = scope,
             maxConnections = 8,
-            onProgress = { progress -> onProgress(id, progress, lastUpdate) },
+            onProgress = { progress ->
+                if (!finished.get()) onProgress(id, progress, lastUpdate)
+            },
         )
         this.engine = engine
 
@@ -110,13 +117,29 @@ class DownloadService : Service() {
             return
         }
 
+        finished.set(true)
+
         if (result == null) {
             repository.markFinished(id, DownloadState.CANCELLED, entity.downloadedBytes)
-        } else {
-            repository.markFinished(id, result.state, result.bytesWritten, result.fallbackReason)
-            if (result.state == DownloadState.COMPLETED) {
-                repository.updateProgress(id, result.bytesWritten, result.bytesWritten, 0)
+        } else if (result.state == DownloadState.COMPLETED) {
+            // Publish into shared storage so the file is actually openable and visible.
+            val published = MediaPublisher.publish(
+                this,
+                File(result.file),
+                entity.fileName,
+                entity.mimeType,
+            )
+            repository.markFinished(id, result.state, result.bytesWritten, published?.toString())
+            if (published == null) {
+                repository.markFinished(
+                    id,
+                    DownloadState.FAILED,
+                    result.bytesWritten,
+                    error = "downloaded, but could not be published to Downloads",
+                )
             }
+        } else {
+            repository.markFinished(id, result.state, result.bytesWritten, error = result.fallbackReason)
         }
 
         stopForegroundCompat()

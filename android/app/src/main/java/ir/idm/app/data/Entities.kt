@@ -8,6 +8,9 @@ data class DownloadEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val url: String,
     val fileName: String,
+    val mimeType: String = "application/octet-stream",
+    /** Public location once the download is published (MediaStore on Q+, FileProvider below). */
+    val uri: String? = null,
     val totalBytes: Long? = null,
     val downloadedBytes: Long = 0,
     val etag: String? = null,
