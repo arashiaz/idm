@@ -5,3 +5,16 @@ __pycache__/
 *.part
 *.idmmeta
 *.idmmeta.tmp
+
+# Local toolchain (JDK/Kotlin pulled from PyPI/npm for offline verification)
+.toolchain/
+
+# Android / Gradle build outputs
+.gradle/
+android/.gradle/
+android/build/
+android/app/build/
+android/core/build/
+android/local.properties
+*.apk
+*.aab

@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  test:
+  reference-engine:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -21,3 +21,21 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: Byte-compile everything
         run: python3 -m compileall -q core tools tests
+
+  kotlin-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install the Kotlin compiler
+        run: mkdir -p .toolchain/kotlin && cd .toolchain/kotlin && npm install --no-audit --no-fund kotlin-compiler@2.5.0
+      - name: Core self-test (controller, chunk plan, split)
+        run: ./scripts/verify-core.sh
+      - name: Type-check the Android engine against OkHttp/coroutines stubs
+        run: ./scripts/typecheck-engine.sh

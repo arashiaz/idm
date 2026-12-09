@@ -10,7 +10,11 @@
 
 | مسیر | توضیح |
 |---|---|
-| `core/` | هستهٔ دانلود: قطعه‌بندی، کارگرها، کنترل تطبیقی، ژورنال، fallback |
+| `core/` | هستهٔ دانلود مرجع: قطعه‌بندی، کارگرها، کنترل تطبیقی، ژورنال، fallback |
+| `android/core/` | پورت Kotlin منطق خالص (کنترلر، Chunk، ChunkPlan) — کامپایل و تست‌شده |
+| `android/app/` | اسکلت اپ: OkHttp، موتور، ForegroundService، Room، Compose |
+| `android/README.md` | وضعیت بیلد، نقشهٔ کد، کارهای باقی‌مانده |
+| `scripts/` | نصب تولچین بدون root + اجرای تست‌های Kotlin |
 | `tests/` | ۱۱ تست رفتاری (سرعت، resume، ETag، ۴۲۹، Range ناموجود، طول نامشخص) |
 | `tools/throttle_server.py` | سرور تست با throttle هر اتصال، Range، ۴۲۹، chunked |
 | `tools/benchmark.py` | بنچمارک تک‌اتصال / ثابت / تطبیقی + تولید گزارش |
@@ -20,11 +24,14 @@
 
 ## وضعیت
 
-* **فاز ۰ (آماده):** هستهٔ مرجع با تست و بنچمارک. این کد Python است تا منطق سریع تکرار و اثبات شود.
-* **فاز ۱ (بعدی):** پورت به Kotlin/Android (OkHttp، ForegroundService، Room، Compose).
+* **فاز ۰ (آماده):** هستهٔ مرجع با ۱۱ تست و بنچمارک بازتولیدپذیر.
+* **فاز ۱ (در جریان):** اسکلت اندروید ساخته شد. منطق خالص (`android/core`) همین‌جا با
+  Kotlin 2.5 کامپایل و در ۳۷ چک تأیید شد؛ موتور و لایهٔ شبکه با استاب‌های OkHttp/coroutines
+  تایپ‌چک می‌شوند. سرویس/Room/UI فقط سورس هستند و باید در Android Studio بیلد شوند.
 
-⚠️ APK در این ریپو نیست و در این محیط (بدون JDK/Android SDK) هم ساخته نشد؛ عمداً چیزی را
-«بیلد‌شده» جا نمی‌زنم که اجرا نشده باشد. اعداد سرعت اما واقعی و بازتولیدپذیرند.
+⚠️ APK در این ریپو نیست. JDK و کامپایلر Kotlin را از PyPI/npm نصب کردم (چون `dl.google.com`،
+Maven Central و Gradle بسته‌اند)، پس منطق خالص واقعاً کامپایل و تست می‌شود؛ اما Android SDK
+در دسترس نیست و اپ باید روی سیستم شما بیلد شود. عمداً چیزی را «بیلد‌شده» جا نمی‌زنم که اجرا نشده باشد.
 
 ## شروع سریع
 
@@ -37,6 +44,10 @@ python3 -m unittest discover -s tests -v
 
 # بنچمارک (سرور throttle‌شده + سرور سریع)
 python3 tools/benchmark.py --reps 2 --write docs/benchmark-results.md
+
+# Kotlin: نصب تولچین (JDK از PyPI، کامپایلر از npm) + تست منطق + تایپ‌چک موتور
+./scripts/verify-core.sh
+./scripts/typecheck-engine.sh
 ```
 
 ## نتیجهٔ اندازه‌گیری (۴MB، سرور با سقف ۵۱۲KB/s برای هر اتصال)

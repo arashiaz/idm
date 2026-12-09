@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">IDM</string>
+    <string name="notification_channel_name">Downloads</string>
+    <string name="notification_channel_description">Progress of active downloads</string>
+    <string name="download_starting">Preparing download…</string>
+    <string name="download_in_progress">Downloading</string>
+    <string name="action_cancel">Cancel</string>
+</resources>
