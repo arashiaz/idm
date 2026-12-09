@@ -70,11 +70,21 @@ class DownloadRepository(
                 updatedAt = System.currentTimeMillis(),
             )
         )
+        if (state != DownloadState.RUNNING) {
+            dao.clearChunks(id) // the journal is only useful for an unfinished download
+        }
     }
 
     suspend fun remove(id: Long) {
+        val download = dao.find(id)
         dao.clearChunks(id)
         dao.delete(id)
+        if (download != null) {
+            // Do not leave half-written files behind when the user removes a row.
+            val base = File(downloadDir(), download.fileName)
+            base.delete()
+            File(base.parentFile, base.name + ".part").delete()
+        }
     }
 
     fun journalFor(id: Long): Journal = RoomJournal(dao, id)
