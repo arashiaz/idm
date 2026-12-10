@@ -88,26 +88,32 @@ private fun DownloadCard(
         Column(modifier = Modifier.padding(12.dp)) {
             Text(download.fileName, style = MaterialTheme.typography.titleMedium)
             Text(
-                buildString {
-                    append(download.state.lowercase())
-                    append("  ")
-                    append("%.1f MB".format(download.downloadedBytes / 1e6))
-                    if (total != null) append(" / %.1f MB".format(total / 1e6))
-                    if (download.connections > 0) append("  ·  ${download.connections} conns")
-                },
+                ltr(
+                    buildString {
+                        append(download.state.lowercase())
+                        append("  ")
+                        append("%.1f MB".format(download.downloadedBytes / 1e6))
+                        if (total != null) append(" / %.1f MB".format(total / 1e6))
+                        if (download.connections > 0) append("  ·  ${download.connections} conns")
+                    },
+                ),
                 style = MaterialTheme.typography.bodySmall,
             )
             if (download.averageBps > 0) {
                 Text(
-                    buildString {
-                        append("%.2f MB/s".format(download.averageBps / 1e6))
-                        if (download.peakConnections > 0) append("  ·  peak ${download.peakConnections} conns")
-                    },
+                    ltr(
+                        buildString {
+                            append("%.2f MB/s".format(download.averageBps / 1e6))
+                            if (download.peakConnections > 0) {
+                                append("  ·  peak ${download.peakConnections} conns")
+                            }
+                        },
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
             download.fallbackReason?.let {
-                Text("note: $it", style = MaterialTheme.typography.bodySmall)
+                Text(ltr("note: $it"), style = MaterialTheme.typography.bodySmall)
             }
             if (fraction != null) {
                 LinearProgressIndicator(
@@ -129,3 +135,10 @@ private fun DownloadCard(
         }
     }
 }
+
+/**
+ * Keeps a Latin/digit run in reading order inside an RTL paragraph.
+ * Without the isolate, "3.30 MB/s · peak 4 conns" renders as
+ * "MB/s · peak 4 conns 3.30" because the bidi algorithm reorders the units.
+ */
+private fun ltr(text: String): String = "\u2066" + text + "\u2069"
