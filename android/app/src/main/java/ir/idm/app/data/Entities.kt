@@ -20,6 +20,14 @@ data class DownloadEntity(
     val averageBps: Double = 0.0,
     val peakConnections: Int = 0,
     val fallbackReason: String? = null,
+    /** Wall clock of the first real run; null while still queued. */
+    val startedAt: Long? = null,
+    /** Wall clock of the run in progress; null when nothing is running. */
+    val runningSince: Long? = null,
+    /** Active download time accumulated over runs, so pause/resume does not lose the clock. */
+    val elapsedMillis: Long = 0,
+    /** Speed from the most recent progress tick (the average is only known at the end). */
+    val liveBps: Double = 0.0,
     val error: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),

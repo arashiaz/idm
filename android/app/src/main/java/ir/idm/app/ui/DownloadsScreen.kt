@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.idm.app.data.DownloadEntity
 import ir.idm.core.DownloadState
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,6 +83,18 @@ private fun DownloadCard(
     onRemove: () -> Unit,
 ) {
     val total = download.totalBytes
+    val running = download.state == DownloadState.RUNNING.name
+    // A one-second tick keeps the stopwatch moving while bytes are flowing.
+    var tick by remember(download.id) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(running, download.runningSince) {
+        while (running) {
+            tick = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
+    val elapsedMillis = download.elapsedMillis +
+        if (running) (download.runningSince?.let { (tick - it).coerceAtLeast(0L) } ?: 0L) else 0L
+    val speedBps = if (running) download.liveBps else download.averageBps
     val fraction = remember(download.downloadedBytes, total) {
         if (total != null && total > 0) (download.downloadedBytes.toFloat() / total).coerceIn(0f, 1f) else null
     }
@@ -94,18 +108,26 @@ private fun DownloadCard(
                         append("  ")
                         append("%.1f MB".format(download.downloadedBytes / 1e6))
                         if (total != null) append(" / %.1f MB".format(total / 1e6))
-                        if (download.connections > 0) append("  ·  ${download.connections} conns")
                     },
                 ),
                 style = MaterialTheme.typography.bodySmall,
             )
-            if (download.averageBps > 0) {
+            if (elapsedMillis > 0 || speedBps > 0) {
                 Text(
                     ltr(
                         buildString {
-                            append("%.2f MB/s".format(download.averageBps / 1e6))
-                            if (download.peakConnections > 0) {
-                                append("  ·  peak ${download.peakConnections} conns")
+                            if (elapsedMillis > 0) {
+                                append("\u23F1 ")
+                                append(formatDuration(elapsedMillis))
+                            }
+                            if (speedBps > 0) {
+                                if (isNotEmpty()) append("  ·  ")
+                                append("%.2f MB/s".format(speedBps / 1e6))
+                            }
+                            val conns = if (running) download.connections else download.peakConnections
+                            if (conns > 0) {
+                                if (isNotEmpty()) append("  ·  ")
+                                append(if (running) "$conns conns" else "peak $conns conns")
                             }
                         },
                     ),
@@ -142,3 +164,16 @@ private fun DownloadCard(
  * "MB/s · peak 4 conns 3.30" because the bidi algorithm reorders the units.
  */
 private fun ltr(text: String): String = "\u2066" + text + "\u2069"
+
+/** `00:07` under an hour (same shape as ADM's stopwatch), `1:02:03` above it. */
+private fun formatDuration(millis: Long): String {
+    val seconds = (millis / 1000L).coerceAtLeast(0L)
+    val hours = seconds / 3600L
+    val minutes = (seconds % 3600L) / 60L
+    val rest = seconds % 60L
+    return if (hours > 0L) {
+        "%d:%02d:%02d".format(hours, minutes, rest)
+    } else {
+        "%02d:%02d".format(minutes, rest)
+    }
+}

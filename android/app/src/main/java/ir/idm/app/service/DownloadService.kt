@@ -179,6 +179,7 @@ class DownloadService : Service() {
                 progress.downloadedBytes,
                 progress.totalBytes,
                 progress.connections,
+                progress.bytesPerSecond,
             )
         }
     }

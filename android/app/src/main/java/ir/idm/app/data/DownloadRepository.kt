@@ -26,19 +26,30 @@ class DownloadRepository(
 
     suspend fun markRunning(id: Long, totalBytes: Long?, etag: String?) {
         val current = dao.find(id) ?: return
+        val now = System.currentTimeMillis()
         dao.update(
             current.copy(
                 state = DownloadState.RUNNING.name,
                 totalBytes = totalBytes ?: current.totalBytes,
                 etag = etag ?: current.etag,
                 error = null,
-                updatedAt = System.currentTimeMillis(),
+                // A stale runningSince means the previous process died mid-run; its
+                // last leg is unknowable, so start the clock fresh from here.
+                startedAt = current.startedAt ?: now,
+                runningSince = now,
+                updatedAt = now,
             )
         )
     }
 
     /** Progress must never resurrect a finished/failed row. */
-    suspend fun updateProgress(id: Long, downloaded: Long, totalBytes: Long?, connections: Int) {
+    suspend fun updateProgress(
+        id: Long,
+        downloaded: Long,
+        totalBytes: Long?,
+        connections: Int,
+        bytesPerSecond: Double = 0.0,
+    ) {
         val current = dao.find(id) ?: return
         if (current.state == DownloadState.COMPLETED.name || current.state == DownloadState.FAILED.name) return
         dao.update(
@@ -46,6 +57,9 @@ class DownloadRepository(
                 downloadedBytes = downloaded,
                 totalBytes = totalBytes ?: current.totalBytes,
                 connections = connections,
+                liveBps = bytesPerSecond,
+                // Belt and braces: a row can only be RUNNING with a clock.
+                runningSince = current.runningSince ?: System.currentTimeMillis(),
                 state = DownloadState.RUNNING.name,
                 updatedAt = System.currentTimeMillis(),
             )
@@ -63,17 +77,23 @@ class DownloadRepository(
         error: String? = null,
     ) {
         val current = dao.find(id) ?: return
+        val now = System.currentTimeMillis()
+        // Fold the run that just ended into the accumulated clock.
+        val elapsed = current.elapsedMillis + (current.runningSince?.let { (now - it).coerceAtLeast(0) } ?: 0L)
         dao.update(
             current.copy(
                 state = state.name,
                 downloadedBytes = downloaded,
                 uri = uri ?: current.uri,
+                elapsedMillis = elapsed,
+                runningSince = null,
+                liveBps = 0.0,
                 averageBps = averageBps,
                 peakConnections = peakConnections,
                 fallbackReason = fallbackReason,
                 error = error,
                 connections = 0,
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = now,
             )
         )
         if (state != DownloadState.RUNNING) {
