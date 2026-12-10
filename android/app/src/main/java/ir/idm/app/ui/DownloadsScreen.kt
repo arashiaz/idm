@@ -1,13 +1,18 @@
 package ir.idm.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -27,9 +32,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import ir.idm.app.data.ChunkEntity
 import ir.idm.app.data.DownloadEntity
 import ir.idm.core.DownloadState
 import kotlinx.coroutines.delay
@@ -38,6 +45,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun DownloadsScreen(viewModel: DownloadsViewModel = viewModel()) {
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val chunksByDownload by viewModel.chunks.collectAsStateWithLifecycle()
     var url by rememberSaveable { mutableStateOf("") }
 
     Scaffold(
@@ -65,6 +73,7 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = viewModel()) {
                 items(downloads, key = { it.id }) { download ->
                     DownloadCard(
                         download = download,
+                        segments = chunksByDownload[download.id].orEmpty(),
                         onOpen = { viewModel.open(download) },
                         onCancel = { viewModel.cancel(download.id) },
                         onRemove = { viewModel.remove(download.id) },
@@ -78,6 +87,7 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = viewModel()) {
 @Composable
 private fun DownloadCard(
     download: DownloadEntity,
+    segments: List<ChunkEntity>,
     onOpen: () -> Unit,
     onCancel: () -> Unit,
     onRemove: () -> Unit,
@@ -137,7 +147,14 @@ private fun DownloadCard(
             download.fallbackReason?.let {
                 Text(ltr("note: $it"), style = MaterialTheme.typography.bodySmall)
             }
-            if (fraction != null) {
+            if (segments.size > 1) {
+                // One bar per live chunk: this is the parallel split made visible.
+                SegmentedProgressBar(
+                    segments = segments,
+                    total = total,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                )
+            } else if (fraction != null) {
                 LinearProgressIndicator(
                     progress = { fraction },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -175,5 +192,41 @@ private fun formatDuration(millis: Long): String {
         "%d:%02d:%02d".format(hours, minutes, rest)
     } else {
         "%02d:%02d".format(minutes, rest)
+    }
+}
+
+/**
+ * ADM draws one green block per connection; we do the same. Width is the chunk's byte
+ * span, fill is that chunk's progress, so a stalled piece is visible at a glance.
+ */
+@Composable
+private fun SegmentedProgressBar(
+    segments: List<ChunkEntity>,
+    total: Long?,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.height(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        segments.forEach { segment ->
+            val upper = segment.end ?: total ?: segment.start
+            val span = (upper - segment.start).coerceAtLeast(1L)
+            val done = (segment.progress.coerceIn(0L, span)).toFloat() / span.toFloat()
+            Box(
+                modifier = Modifier
+                    .weight(span.toFloat())
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(done)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
+        }
     }
 }

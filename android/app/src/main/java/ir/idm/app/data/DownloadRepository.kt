@@ -4,6 +4,7 @@ import android.content.Context
 import ir.idm.core.DownloadState
 import ir.idm.core.Journal
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import java.io.File
 
 class DownloadRepository(
@@ -11,6 +12,10 @@ class DownloadRepository(
     private val appContext: Context,
 ) {
     val downloads: Flow<List<DownloadEntity>> = dao.observeAll()
+
+    /** downloadId -> its chunk plan, so the UI can show the pieces running in parallel. */
+    val chunks: Flow<Map<Long, List<ChunkEntity>>> =
+        dao.observeChunks().map { rows -> rows.groupBy { it.downloadId } }
 
     suspend fun enqueue(url: String, fileName: String, mimeType: String): Long =
         dao.insert(

@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ir.idm.app.IdmApp
+import ir.idm.app.data.ChunkEntity
 import ir.idm.app.data.DownloadEntity
 import ir.idm.app.data.FileNames
 import ir.idm.app.data.MimeTypes
@@ -23,6 +24,12 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
+    )
+
+    val chunks: StateFlow<Map<Long, List<ChunkEntity>>> = repository.chunks.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyMap(),
     )
 
     fun enqueue(rawUrl: String) {

@@ -24,8 +24,8 @@ class RoomJournal(
 
     override suspend fun save(entry: Journal.Entry) {
         if (entry.chunks.isEmpty()) return
-        dao.clearChunks(downloadId)
-        dao.upsertChunks(
+        dao.replaceChunks(
+            downloadId,
             entry.chunks.map {
                 ChunkEntity(
                     downloadId = downloadId,
@@ -34,7 +34,7 @@ class RoomJournal(
                     progress = it.progress,
                     done = it.done,
                 )
-            }
+            },
         )
     }
 
