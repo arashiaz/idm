@@ -256,7 +256,9 @@ class DownloadEngine(
 
         val written = resumedBytes + downloaded.get()
         if (length != null && written != length) {
-            throw IOException("incomplete download: $written of $length bytes")
+            throw IOException(
+                "incomplete download: $written of $length bytes (part file ${partFile.length()})",
+            )
         }
 
         if (destination.exists()) destination.delete()
