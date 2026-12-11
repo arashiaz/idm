@@ -29,6 +29,15 @@ class EngineScenarioTest {
 
     private val servers = mutableListOf<RangeServer>()
 
+    private fun describe(server: RangeServer): String =
+        "requests=${server.requestCount.get()} probes=${server.probeCount.get()} " +
+            "ranges=${server.servedRanges.get()} refused=${server.refusedCount.get()} " +
+            "payload=${server.payload.size}"
+
+    private fun downloadOrFail(engine: ir.idm.app.engine.DownloadEngine, server: RangeServer, dest: File) =
+        runCatching { runBlocking { engine.download(server.url(), dest) } }
+            .getOrElse { throw AssertionError("download failed (${it.javaClass.simpleName}: ${it.message}) ${describe(server)}", it) }
+
     private fun newServer(
         payload: ByteArray = payloadOf(300_000),
         configure: RangeServer.() -> Unit = {},
@@ -66,12 +75,12 @@ class EngineScenarioTest {
         val server = newServer(configure = { honourRange = false })
         val destination = File(tmp.newFolder(), "plain.bin")
 
-        val result = runBlocking { testEngine().download(server.url(), destination) }
+        val result = downloadOrFail(testEngine(), server, destination)
 
         assertEquals(DownloadState.COMPLETED, result.state)
         assertArrayEquals(server.payload, destination.readBytes())
         assertEquals(1, result.peakConnections)
-        assertNull("a 200 probe is not a fallback, it is simply a single-stream server", result.fallbackReason)
+        assertNull("a 200 probe is not a fallback: ${describe(server)}", result.fallbackReason)
         assertEquals(sha256Of(server.payload), result.sha256)
     }
 
@@ -80,11 +89,11 @@ class EngineScenarioTest {
         val server = newServer(configure = { lieAboutRange = true })
         val destination = File(tmp.newFolder(), "liar.bin")
 
-        val result = runBlocking { testEngine().download(server.url(), destination) }
+        val result = downloadOrFail(testEngine(), server, destination)
 
         assertEquals(DownloadState.COMPLETED, result.state)
         assertArrayEquals(server.payload, destination.readBytes())
-        assertNotNull(result.fallbackReason)
+        assertNotNull("expected a fallback reason, got none (${describe(server)})", result.fallbackReason)
         assertTrue(result.fallbackReason!!.contains("does not honour Range"))
         assertEquals(1, result.peakConnections)
     }
