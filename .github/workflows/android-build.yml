@@ -84,6 +84,23 @@ jobs:
           fi
           exit "$status"
 
+      - name: Verify the tests actually ran
+        working-directory: android
+        run: |
+          total=$(grep -ho 'tests="[0-9]*"' app/build/test-results/testDebugUnitTest/*.xml |
+                  sed 's/[^0-9]//g' | awk '{s+=$1} END {print s+0}')
+          failures=$(grep -ho 'failures="[0-9]*"' app/build/test-results/testDebugUnitTest/*.xml |
+                     sed 's/[^0-9]//g' | awk '{s+=$1} END {print s+0}')
+          echo "unit tests executed: $total (failures: $failures)"
+          if [ "$total" -lt 12 ]; then
+            echo "::error::expected at least 12 unit tests, found $total - did the test source set get dropped?"
+            exit 1
+          fi
+          if [ "$failures" -ne 0 ]; then
+            echo "::error::$failures unit test(s) failed"
+            exit 1
+          fi
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
