@@ -89,7 +89,10 @@ class EngineScenarioTest {
 
     @Test
     fun aServerThatLiesAboutRangeFallsBackToASingleStream() {
-        val server = newServer(configure = { lieAboutRange = true })
+        val server = newServer(configure = {
+            honourRange = false
+            lieAboutRange = true
+        })
         val destination = File(tmp.newFolder(), "liar.bin")
 
         val result = downloadOrFail(testEngine(log = DiagLog), server, destination)
@@ -99,6 +102,7 @@ class EngineScenarioTest {
         assertNotNull("expected a fallback reason, got none (${describe(server)})", result.fallbackReason)
         assertTrue(result.fallbackReason!!.contains("does not honour Range"))
         assertEquals(1, result.peakConnections)
+        assertEquals(0, server.servedRanges.get())
     }
 
     @Test

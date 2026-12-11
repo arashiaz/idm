@@ -121,8 +121,10 @@ class DownloadEngine(
         val info = source.probe(url, headers)
         val length = info.contentLength
         val useRange = info.acceptRanges && length != null && rangeAllowed
-        val effectiveMax = forcedConnections ?: maxConnections
-        val effectiveAdaptive = adaptive && forcedConnections == null
+        // Without ranges there is exactly one stream: extra workers would each re-read the
+        // file from byte 0 and corrupt the result (or overshoot the byte count).
+        val effectiveMax = if (useRange) (forcedConnections ?: maxConnections) else 1
+        val effectiveAdaptive = adaptive && forcedConnections == null && useRange
         log.i(
             "probe ${info.finalUrl}: length=$length ranges=${info.acceptRanges} " +
                 "etag=${info.etag?.take(24)} max=$effectiveMax adaptive=$effectiveAdaptive",
@@ -140,6 +142,7 @@ class DownloadEngine(
             if (partFile.exists()) partFile.delete()
         }
         val initialTarget = when {
+            !useRange -> 1
             forcedConnections != null -> forcedConnections
             length != null && length >= 2L * 1024 * 1024 -> 4
             else -> 2
@@ -162,7 +165,7 @@ class DownloadEngine(
         val sink = FileSink(partFile)
         sink.preallocate(length)
 
-        val maxAvailable = if (length == null) 1 else maxOf(1L, length / effectiveMinChunk).toInt()
+        val maxAvailable = if (!useRange || length == null) 1 else maxOf(1L, length / effectiveMinChunk).toInt()
         val controller = if (effectiveAdaptive) {
             AdaptiveConcurrencyController(
                 minConnections = minConnections,
