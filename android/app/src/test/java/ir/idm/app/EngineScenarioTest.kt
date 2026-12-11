@@ -36,7 +36,10 @@ class EngineScenarioTest {
 
     private fun downloadOrFail(engine: ir.idm.app.engine.DownloadEngine, server: RangeServer, dest: File) =
         runCatching { runBlocking { engine.download(server.url(), dest) } }
-            .getOrElse { throw AssertionError("download failed (${it.javaClass.simpleName}: ${it.message}) ${describe(server)}", it) }
+            .getOrElse {
+                diag("download failed: ${it.javaClass.simpleName}: ${it.message} | ${describe(server)}")
+                throw AssertionError("download failed (${it.javaClass.simpleName}: ${it.message}) ${describe(server)}", it)
+            }
 
     private fun newServer(
         payload: ByteArray = payloadOf(300_000),
@@ -75,7 +78,7 @@ class EngineScenarioTest {
         val server = newServer(configure = { honourRange = false })
         val destination = File(tmp.newFolder(), "plain.bin")
 
-        val result = downloadOrFail(testEngine(), server, destination)
+        val result = downloadOrFail(testEngine(log = DiagLog), server, destination)
 
         assertEquals(DownloadState.COMPLETED, result.state)
         assertArrayEquals(server.payload, destination.readBytes())
@@ -89,7 +92,7 @@ class EngineScenarioTest {
         val server = newServer(configure = { lieAboutRange = true })
         val destination = File(tmp.newFolder(), "liar.bin")
 
-        val result = downloadOrFail(testEngine(), server, destination)
+        val result = downloadOrFail(testEngine(log = DiagLog), server, destination)
 
         assertEquals(DownloadState.COMPLETED, result.state)
         assertArrayEquals(server.payload, destination.readBytes())

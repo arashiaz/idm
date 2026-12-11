@@ -30,6 +30,7 @@ fun testEngine(
     maxRetries: Int = 1,
     adaptive: Boolean = true,
     disk: DiskProbe = DiskProbe { Long.MAX_VALUE },
+    log: EngineLog = EngineLog.None,
 ): DownloadEngine = DownloadEngine(
     source = HttpSource(sharedClient),
     journal = journal,
@@ -38,6 +39,14 @@ fun testEngine(
     minChunkSize = minChunkSize,
     maxRetries = maxRetries,
     adaptive = adaptive,
-    log = EngineLog.None,
+    log = log,
     diskProbe = disk,
 )
+
+/** Prints the engine's own log so a failing CI run explains itself. */
+object DiagLog : EngineLog {
+    override fun i(message: String) = System.out.println("DIAG $message")
+    override fun d(message: String) = System.out.println("DIAG $message")
+}
+
+fun diag(message: String) = System.out.println("DIAG $message")
