@@ -78,7 +78,7 @@ jobs:
           gradle :app:testDebugUnitTest --no-daemon --console=plain --stacktrace 2>&1 | tee /tmp/app-test.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
-            grep -E "^e: |error:|FAILED|Caused by|AssertionError|expected" /tmp/app-test.log | head -30 | while IFS= read -r line; do
+            grep -E "^e: |error:|FAILED|Caused by|Exception|AssertionError|expected|at ir\.idm" /tmp/app-test.log | head -40 | while IFS= read -r line; do
               echo "::error title=app-test::${line}"
             done
           fi

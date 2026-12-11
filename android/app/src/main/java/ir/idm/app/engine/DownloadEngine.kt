@@ -132,7 +132,9 @@ class DownloadEngine(
         val partFile = File(destination.parentFile, destination.name + ".part")
         destination.parentFile?.mkdirs()
 
-        val restored = if (resume) restore(info, partFile) else null
+        // A journal is only meaningful for ranged downloads: without ranges every byte is
+        // re-read from offset 0, so range-shaped chunks must be thrown away.
+        val restored = if (resume && useRange) restore(info, partFile) else null
         if (restored == null) {
             journal.clear(info.finalUrl)
             if (partFile.exists()) partFile.delete()
