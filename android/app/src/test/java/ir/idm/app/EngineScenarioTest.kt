@@ -41,7 +41,7 @@ class EngineScenarioTest {
 
     @After
     fun tearDown() {
-        servers.forEach { runCatching { it.shutdown() } }
+        servers.forEach { runCatching { it.stop() } }
         servers.clear()
     }
 
@@ -109,7 +109,7 @@ class EngineScenarioTest {
 
         val first = runCatching { runBlocking { testEngine(journal = journal).download(server.url(), destination) } }
         assertTrue("the first run must fail mid-stream", first.isFailure)
-        assertNotNull("the journal must survive the failure", journal.load(server.url()))
+        assertNotNull("the journal must survive the failure", runBlocking { journal.load(server.url()) })
 
         server.truncateAfterBytes = null
         val result = runBlocking { testEngine(journal = journal, maxRetries = 2).download(server.url(), destination) }
@@ -127,7 +127,7 @@ class EngineScenarioTest {
         val destination = File(tmp.newFolder(), "etag.bin")
 
         runCatching { runBlocking { testEngine(journal = journal).download(server.url(), destination) } }
-        assertNotNull(journal.load(server.url()))
+        assertNotNull(runBlocking { journal.load(server.url()) })
 
         // Same length, different bytes, new validator: the old bytes are poison now.
         server.payload = payloadOf(300_000, seed = 7)

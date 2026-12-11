@@ -50,7 +50,7 @@ class RangeServer(
     }
 
     fun start() = server.start()
-    fun shutdown() = server.shutdown()
+    fun stop() = server.shutdown()
     fun url(path: String = "/file.bin"): String = server.url(path).toString()
 
     override fun dispatch(request: RecordedRequest): MockResponse {

@@ -26,7 +26,7 @@ class SpeedRegressionTest {
 
     @After
     fun tearDown() {
-        servers.forEach { runCatching { it.shutdown() } }
+        servers.forEach { runCatching { it.stop() } }
         servers.clear()
     }
 
