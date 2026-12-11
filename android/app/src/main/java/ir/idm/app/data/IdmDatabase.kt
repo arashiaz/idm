@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [DownloadEntity::class, ChunkEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class IdmDatabase : RoomDatabase() {
@@ -29,6 +29,13 @@ abstract class IdmDatabase : RoomDatabase() {
             }
         }
 
+        /** v4 -> v5: the SHA-256 of every finished file. */
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN sha256 TEXT")
+            }
+        }
+
         fun get(context: Context): IdmDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
@@ -36,7 +43,7 @@ abstract class IdmDatabase : RoomDatabase() {
                 "idm.db",
             )
                 // Additive columns keep the user's history; only an unknown jump is destructive.
-                .addMigrations(MIGRATION_3_4)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigration()
                 .build()
                 .also { instance = it }

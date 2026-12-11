@@ -80,6 +80,7 @@ class DownloadRepository(
         peakConnections: Int = 0,
         fallbackReason: String? = null,
         error: String? = null,
+        sha256: String? = null,
     ) {
         val current = dao.find(id) ?: return
         val now = System.currentTimeMillis()
@@ -97,6 +98,7 @@ class DownloadRepository(
                 peakConnections = peakConnections,
                 fallbackReason = fallbackReason,
                 error = error,
+                sha256 = sha256 ?: current.sha256,
                 connections = 0,
                 updatedAt = now,
             )

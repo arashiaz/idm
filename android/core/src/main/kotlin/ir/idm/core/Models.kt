@@ -46,6 +46,8 @@ data class DownloadResult(
     val peakConnections: Int,
     val resumedFrom: Long = 0,
     val fallbackReason: String? = null,
+    /** SHA-256 of the finished file, computed once before it is published. */
+    val sha256: String? = null,
 )
 
 /** Anything that can persist chunk offsets between runs (Room in the app). */

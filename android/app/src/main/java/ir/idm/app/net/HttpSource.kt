@@ -108,6 +108,43 @@ class HttpSource(
         }
     }
 
+    /**
+     * Plain GET, no Range header.
+     *
+     * Needed because "server ignores Range" is a real case: answering 200 to a Range
+     * request means the whole file arrives at offset 0, and the only correct reaction is
+     * to stop pretending and stream it in one piece.
+     */
+    fun openStream(url: String, headers: Map<String, String> = emptyMap()): RangeStream {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", userAgent)
+            .header("Accept-Encoding", "identity")
+            .apply { headers.forEach { (name, value) -> header(name, value) } }
+            .get()
+            .build()
+
+        val response = client.newCall(request).execute()
+        when {
+            response.isSuccessful -> return RangeStream(response)
+            response.code == 429 || response.code == 403 || response.code == 503 -> {
+                val status = response.code
+                val retryAfter = retryAfter(response)
+                response.close()
+                throw ParallelRefusedException(
+                    "server refused connection (HTTP $status)",
+                    status,
+                    retryAfter,
+                )
+            }
+            else -> {
+                val status = response.code
+                response.close()
+                throw IOException("request failed with HTTP $status")
+            }
+        }
+    }
+
     private fun retryAfter(response: Response): Long? =
         response.header("Retry-After")?.trim()?.toLongOrNull()
 

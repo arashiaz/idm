@@ -137,6 +137,7 @@ class DownloadService : Service() {
                 averageBps = result.averageBytesPerSecond,
                 peakConnections = result.peakConnections,
                 fallbackReason = result.fallbackReason,
+                sha256 = result.sha256,
             )
             if (published == null) {
                 repository.markFinished(

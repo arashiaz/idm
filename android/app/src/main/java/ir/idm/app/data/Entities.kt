@@ -29,6 +29,8 @@ data class DownloadEntity(
     /** Speed from the most recent progress tick (the average is only known at the end). */
     val liveBps: Double = 0.0,
     val error: String? = null,
+    /** SHA-256 of the finished file; null while unfinished or when verification is off. */
+    val sha256: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )

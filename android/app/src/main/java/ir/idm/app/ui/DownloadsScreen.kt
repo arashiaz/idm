@@ -144,6 +144,9 @@ private fun DownloadCard(
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+            download.sha256?.let { hash ->
+                Text(ltr("sha256 " + hash.take(16) + "…  ✓"), style = MaterialTheme.typography.bodySmall)
+            }
             download.fallbackReason?.let {
                 Text(ltr("note: $it"), style = MaterialTheme.typography.bodySmall)
             }

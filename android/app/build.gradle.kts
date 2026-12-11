@@ -32,6 +32,12 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        // Host-side unit tests: Android framework calls (Log, StatFs, ...) return defaults
+        // instead of throwing "not mocked". The engine itself no longer touches them.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 kotlin {
@@ -61,7 +67,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
 
-    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.junit4)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.kotlinx.coroutines.test)
 }

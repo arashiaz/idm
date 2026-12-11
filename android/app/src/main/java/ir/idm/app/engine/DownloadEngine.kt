@@ -1,6 +1,5 @@
 package ir.idm.app.engine
 
-import android.util.Log
 import ir.idm.app.net.HttpSource
 import ir.idm.core.Chunk
 import ir.idm.core.ChunkPlan
@@ -27,7 +26,21 @@ import kotlin.math.min
 
 class DownloadCancelledException : Exception("download cancelled")
 
-private const val TAG = "IDM"
+/** How long to wait before retrying after a 429/403/503 that carried a Retry-After. */
+internal fun retryWaitMillis(retryAfterSeconds: Long?): Long =
+    ((retryAfterSeconds ?: 0L) * 1000L).coerceIn(300L, 10_000L)
+
+/**
+ * The connections we are willing to try, in order, after the server refuses parallelism:
+ * half, quarter, then a single stream. Kept as a pure function so the order itself is
+ * unit-tested instead of being buried in the retry loop.
+ */
+internal fun fallbackLadder(maxConnections: Int, adaptive: Boolean): List<Int> =
+    if (!adaptive) {
+        listOf(1)
+    } else {
+        listOf(maxOf(1, maxConnections / 2), maxOf(1, maxConnections / 4), 1).distinct()
+    }
 
 /**
  * The adaptive download engine (Android side).
@@ -50,6 +63,9 @@ class DownloadEngine(
     private val bufferSize: Int = 64 * 1024,
     private val maxRetries: Int = 4,
     private val resume: Boolean = true,
+    private val verifyHash: Boolean = true,
+    private val log: EngineLog = AndroidEngineLog,
+    private val diskProbe: DiskProbe = StatFsProbe,
     private val onProgress: (DownloadProgress) -> Unit = {},
 ) {
     private val cancelled = AtomicBoolean(false)
@@ -63,11 +79,7 @@ class DownloadEngine(
         destination: File,
         headers: Map<String, String> = emptyMap(),
     ): DownloadResult {
-        val ladder = if (adaptive) {
-            listOf(maxOf(1, maxConnections / 2), maxOf(1, maxConnections / 4), 1).distinct()
-        } else {
-            listOf(1)
-        }
+        val ladder = fallbackLadder(maxConnections, adaptive)
         var step = 0
         var forcedConnections: Int? = null
         var fallbackReason: String? = null
@@ -80,17 +92,17 @@ class DownloadEngine(
                 if (step >= ladder.size) throw refused
                 forcedConnections = ladder[step]
                 step += 1
-                val waitMs = ((refused.retryAfterSeconds ?: 0L) * 1000L).coerceIn(300L, 10_000L)
+                val waitMs = retryWaitMillis(refused.retryAfterSeconds)
                 fallbackReason = "server refused parallel connections (HTTP ${refused.status}); " +
                     "continued with $forcedConnections connection(s)"
-                Log.i(TAG, "parallel refused (${refused.status}); retrying with $forcedConnections in ${waitMs}ms")
+                log.i("parallel refused (${refused.status}); retrying with $forcedConnections in ${waitMs}ms")
                 delay(waitMs)
             } catch (unsupported: RangeUnsupportedException) {
                 if (!rangeAllowed) throw unsupported
                 rangeAllowed = false
                 forcedConnections = 1
                 fallbackReason = "server does not honour Range; single stream"
-                Log.i(TAG, "range unsupported; falling back to a single stream")
+                log.i("range unsupported; falling back to a single stream")
             }
         }
     }
@@ -111,8 +123,7 @@ class DownloadEngine(
         val useRange = info.acceptRanges && length != null && rangeAllowed
         val effectiveMax = forcedConnections ?: maxConnections
         val effectiveAdaptive = adaptive && forcedConnections == null
-        Log.i(
-            TAG,
+        log.i(
             "probe ${info.finalUrl}: length=$length ranges=${info.acceptRanges} " +
                 "etag=${info.etag?.take(24)} max=$effectiveMax adaptive=$effectiveAdaptive",
         )
@@ -134,6 +145,16 @@ class DownloadEngine(
         val chunks = restored ?: planFresh(info, useRange, effectiveMinChunk, initialTarget)
         val resumedBytes = chunks.sumOf { chunk ->
             if (chunk.done) (chunk.end ?: 0L) - chunk.start else chunk.progress - chunk.start
+        }
+
+        // Fail before touching the network if the volume cannot hold the file.
+        if (length != null) {
+            val target = destination.parentFile ?: destination.absoluteFile.parentFile
+            val needed = (length - if (partFile.exists()) partFile.length() else 0L).coerceAtLeast(0L)
+            val available = diskProbe.availableBytes(target)
+            if (needed > 0L && available < needed) {
+                throw InsufficientSpaceException(requiredBytes = needed, availableBytes = available)
+            }
         }
 
         val sink = FileSink(partFile)
@@ -189,7 +210,7 @@ class DownloadEngine(
                 if (controller != null) {
                     val decision = controller.tick(speed, now)
                     if (decision.action != ir.idm.core.ControllerAction.HOLD) {
-                        Log.d(TAG, "controller ${decision.action} -> ${decision.targetConnections} " +
+                        log.d("controller ${decision.action} -> ${decision.targetConnections} " +
                             "(${String.format("%.2f", speed / 1048576)} MB/s)")
                     }
                     if (decision.targetConnections != scheduler.target) {
@@ -243,11 +264,11 @@ class DownloadEngine(
         }
         journal.clear(info.finalUrl)
 
-        Log.i(
-            TAG,
+        val sha256 = if (verifyHash) runCatching { Sha256.of(destination) }.getOrNull() else null
+        log.i(
             "done ${info.finalUrl}: ${written}B in ${String.format("%.2f", elapsed)}s " +
                 "avg=${String.format("%.2f", written / elapsed.coerceAtLeast(0.001) / 1048576)}MB/s " +
-                "peak=${scheduler.peakConnections} fallback=$fallbackReason",
+                "peak=${scheduler.peakConnections} fallback=$fallbackReason sha=${sha256?.take(12)}",
         )
         DownloadResult(
             state = DownloadState.COMPLETED,
@@ -258,6 +279,7 @@ class DownloadEngine(
             peakConnections = scheduler.peakConnections,
             resumedFrom = resumedBytes,
             fallbackReason = fallbackReason,
+            sha256 = sha256,
         )
     }
 
@@ -313,7 +335,12 @@ class DownloadEngine(
         val startAt = if (useRange) chunk.progress else 0L
         if (!useRange) chunk.progress = 0L
 
-        source.openRange(url, startAt, chunk.end, headers).use { stream ->
+        val stream = if (useRange) {
+            source.openRange(url, startAt, chunk.end, headers)
+        } else {
+            source.openStream(url, headers)
+        }
+        stream.use { stream ->
             var position = startAt
             val buffer = ByteArray(bufferSize)
             while (true) {
