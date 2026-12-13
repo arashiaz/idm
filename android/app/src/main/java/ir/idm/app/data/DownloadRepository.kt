@@ -29,6 +29,21 @@ class DownloadRepository(
 
     suspend fun find(id: Long): DownloadEntity? = dao.find(id)
 
+    /** The queue, oldest first. */
+    suspend fun queued(): List<DownloadEntity> = dao.byState(DownloadState.QUEUED.name)
+
+    /** Put a paused/failed download back in the queue so the service will pick it up. */
+    suspend fun markQueued(id: Long) {
+        val current = dao.find(id) ?: return
+        dao.update(
+            current.copy(
+                state = DownloadState.QUEUED.name,
+                error = null,
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
     suspend fun markRunning(id: Long, totalBytes: Long?, etag: String?) {
         val current = dao.find(id) ?: return
         val now = System.currentTimeMillis()
@@ -119,6 +134,19 @@ class DownloadRepository(
             base.delete()
             File(base.parentFile, base.name + ".part").delete()
         }
+    }
+
+    /** Clears the list of everything that is already over; published files stay where they are. */
+    suspend fun removeFinished(): Int {
+        val terminal = dao.byStates(
+            listOf(
+                DownloadState.COMPLETED.name,
+                DownloadState.FAILED.name,
+                DownloadState.CANCELLED.name,
+            ),
+        )
+        terminal.forEach { remove(it.id) }
+        return terminal.size
     }
 
     fun journalFor(id: Long): Journal = RoomJournal(dao, id)

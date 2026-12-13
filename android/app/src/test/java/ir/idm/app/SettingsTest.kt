@@ -23,6 +23,13 @@ class SettingsTest {
     }
 
     @Test
+    fun parallelDownloadsAreClamped() {
+        assertEquals(1, DownloadSettings(maxConcurrentDownloads = 0).sanitized().maxConcurrentDownloads)
+        assertEquals(4, DownloadSettings(maxConcurrentDownloads = 99).sanitized().maxConcurrentDownloads)
+        assertEquals(2, DownloadSettings().maxConcurrentDownloads)
+    }
+
+    @Test
     fun wifiOnlyOnlyBlocksMeteredNetworks() {
         assertTrue(DownloadSettings(wifiOnly = true).blocksMeteredNetwork(metered = true))
         assertFalse(DownloadSettings(wifiOnly = true).blocksMeteredNetwork(metered = false))

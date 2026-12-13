@@ -13,7 +13,29 @@ import ir.idm.core.DownloadProgress
 
 object Notifications {
     const val CHANNEL_ID = "downloads"
-    const val NOTIFICATION_ID = 42
+    const val SUMMARY_ID = 42
+
+    /** One notification per download, so two parallel downloads cannot overwrite each other. */
+    fun notificationId(downloadId: Long): Int = 1000 + (downloadId % 100_000).toInt()
+
+    /** The ongoing notification that keeps the foreground service alive. */
+    fun summary(context: Context, running: Int): Notification {
+        val openApp = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return NotificationCompat.Builder(context, CHANNEL_ID)
+            .setContentTitle(context.getString(R.string.download_in_progress))
+            .setContentText("$running download(s)")
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentIntent(openApp)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+    }
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)

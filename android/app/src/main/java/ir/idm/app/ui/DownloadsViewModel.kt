@@ -53,6 +53,10 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { settingsStore.setSpeedLimitKBps(value) }
     }
 
+    fun setMaxConcurrentDownloads(value: Int) {
+        viewModelScope.launch { settingsStore.setMaxConcurrentDownloads(value) }
+    }
+
     fun enqueue(rawUrl: String) {
         val url = rawUrl.trim()
         if (url.isEmpty()) return
@@ -78,11 +82,15 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun resume(download: DownloadEntity) {
-        DownloadService.start(getApplication(), download.id, download.url)
+        DownloadService.resume(getApplication(), download.id)
     }
 
     fun cancel(id: Long) {
         DownloadService.cancel(getApplication(), id)
+    }
+
+    fun removeFinished() {
+        viewModelScope.launch { repository.removeFinished() }
     }
 
     fun remove(id: Long) {

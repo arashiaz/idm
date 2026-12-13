@@ -17,6 +17,12 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE id = :id")
     suspend fun find(id: Long): DownloadEntity?
 
+    @Query("SELECT * FROM downloads WHERE state = :state ORDER BY createdAt")
+    suspend fun byState(state: String): List<DownloadEntity>
+
+    @Query("SELECT * FROM downloads WHERE state IN (:states) ORDER BY createdAt")
+    suspend fun byStates(states: List<String>): List<DownloadEntity>
+
     @Insert
     suspend fun insert(download: DownloadEntity): Long
 

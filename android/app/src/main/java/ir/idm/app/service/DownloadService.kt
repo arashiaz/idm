@@ -1,5 +1,6 @@
 package ir.idm.app.service
 
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -11,13 +12,14 @@ import androidx.core.app.ServiceCompat
 import ir.idm.app.IdmApp
 import ir.idm.app.R
 import ir.idm.app.data.MediaPublisher
-import ir.idm.app.engine.DownloadEngine
 import ir.idm.app.engine.DownloadCancelledException
+import ir.idm.app.engine.DownloadEngine
 import ir.idm.app.net.HttpSource
 import ir.idm.core.DownloadProgress
 import ir.idm.core.DownloadResult
 import ir.idm.core.DownloadState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -28,70 +30,90 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Foreground service (type `dataSync`) that owns the download jobs.
+ * Foreground service (type `dataSync`) that owns the download queue.
  *
- * Android kills background work aggressively, so the engine only runs while this
- * service holds a foreground notification, a partial wake lock and - on Wi-Fi - a
- * high-performance Wi-Fi lock. All state lives in Room, so a kill is survivable.
+ * Several downloads may run at once, bounded by the user's "parallel downloads" setting.
+ * Nothing lives only in memory: a killed process leaves a queue in Room and chunk offsets
+ * in the journal, so the next run picks up where this one stopped.
  */
 class DownloadService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var job: Job? = null
-    private var engine: DownloadEngine? = null
-    /** Set when the user asked to pause, so the cancelled run is stored as PAUSED, not CANCELLED. */
-    private val pauseRequested = AtomicBoolean(false)
+
+    /** Guards the three maps below; never held across a suspension point. */
+    private val lock = Any()
+    private val jobs = mutableMapOf<Long, Job>()
+    private val engines = mutableMapOf<Long, DownloadEngine>()
+    private val pauseRequested = mutableSetOf<Long>()
+
+    private var inForeground = false
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+
+    private val app: IdmApp get() = application as IdmApp
+    private val repository get() = app.repository
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                val id = intent.getLongExtra(EXTRA_ID, -1L)
-                val url = intent.getStringExtra(EXTRA_URL)
-                if (id <= 0L || url.isNullOrBlank()) {
-                    stopSelf()
+                if (intent.getLongExtra(EXTRA_ID, -1L) > 0L) {
+                    ensureForeground()
+                    pump()
                 } else {
-                    start(id, url)
+                    stopIfIdle()
                 }
             }
-            ACTION_PAUSE -> {
-                pauseRequested.set(true)
-                engine?.cancel()
+            ACTION_RESUME -> {
+                val id = intent.getLongExtra(EXTRA_ID, -1L)
+                if (id > 0L) {
+                    ensureForeground()
+                    scope.launch {
+                        repository.markQueued(id)
+                        pump()
+                    }
+                }
             }
-            ACTION_CANCEL -> {
-                pauseRequested.set(false)
-                engine?.cancel()
-            }
+            ACTION_PAUSE -> pause(intent.getLongExtra(EXTRA_ID, -1L))
+            ACTION_CANCEL -> cancel(intent.getLongExtra(EXTRA_ID, -1L))
+            else -> stopIfIdle()
         }
         return START_NOT_STICKY
     }
 
-    private fun start(id: Long, url: String) {
-        val notification = Notifications.build(this, getString(R.string.download_starting), null, id)
-        ServiceCompat.startForeground(
-            this,
-            Notifications.NOTIFICATION_ID,
-            notification,
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-        )
-        acquireLocks()
-        job = scope.launch { runDownload(id, url) }
+    // ------------------------------------------------------------------ the queue
+    /** Starts as many queued downloads as the concurrency setting allows. */
+    private fun pump() {
+        scope.launch {
+            val limit = app.settingsStore.current().maxConcurrentDownloads
+            val queued = repository.queued().map { it.id }
+            val running = synchronized(lock) { jobs.keys.toSet() }
+            val toStart = QueuePolicy.nextToStart(queued, running.size, limit).filterNot { it in running }
+            toStart.forEach { id -> startJob(id) }
+            if (synchronized(lock) { jobs.isEmpty() }) stopIfIdle()
+        }
     }
 
-    private suspend fun runDownload(id: Long, url: String) {
-        val app = application as IdmApp
-        val repository = app.repository
-        val entity = repository.find(id) ?: run {
-            stopSelf()
+    private fun startJob(id: Long) {
+        val job = scope.launch(start = CoroutineStart.LAZY) { runDownload(id) }
+        synchronized(lock) {
+            if (jobs.containsKey(id)) return
+            jobs[id] = job
+        }
+        job.start()
+    }
+
+    private suspend fun runDownload(id: Long) {
+        val entity = repository.find(id)
+        if (entity == null) {
+            finishJob(id)
             return
         }
 
         if (!NetworkPolicy.isOnline(this)) {
             repository.markFinished(id, DownloadState.PAUSED, entity.downloadedBytes, "no network")
-            stopSelf()
+            finishJob(id)
             return
         }
 
@@ -103,7 +125,7 @@ class DownloadService : Service() {
                 entity.downloadedBytes,
                 error = "waiting for Wi-Fi (Wi-Fi only is on)",
             )
-            stopSelf()
+            finishJob(id)
             return
         }
 
@@ -111,7 +133,6 @@ class DownloadService : Service() {
         val lastUpdate = AtomicLong(0L)
         val finished = AtomicBoolean(false)
         val lastBytes = AtomicLong(entity.downloadedBytes)
-        pauseRequested.set(false)
 
         repository.markRunning(id, entity.totalBytes, entity.etag)
 
@@ -126,53 +147,29 @@ class DownloadService : Service() {
                 if (!finished.get()) onProgress(id, progress, lastUpdate)
             },
         )
-        this.engine = engine
+        synchronized(lock) { engines[id] = engine }
 
         val result: DownloadResult? = try {
-            engine.download(url, destination)
+            engine.download(entity.url, destination)
         } catch (cancelled: DownloadCancelledException) {
             null
         } catch (error: Exception) {
-            repository.markFinished(id, DownloadState.FAILED, entity.downloadedBytes, error.message)
-            Notifications.ensureChannel(this)
-            stopForegroundCompat()
-            stopSelf()
+            repository.markFinished(id, DownloadState.FAILED, lastBytes.get(), error = error.message)
+            finishJob(id)
             return
         }
 
         finished.set(true)
 
         if (result == null) {
-            val state = if (pauseRequested.get()) DownloadState.PAUSED else DownloadState.CANCELLED
-            repository.markFinished(id, state, lastBytes.get())
-        } else if (result.state == DownloadState.COMPLETED) {
-            // Publish into shared storage so the file is actually openable and visible.
-            val published = MediaPublisher.publish(
-                this,
-                File(result.file),
-                entity.fileName,
-                entity.mimeType,
-            )
+            val paused = synchronized(lock) { pauseRequested.contains(id) }
             repository.markFinished(
-                id = id,
-                state = result.state,
-                downloaded = result.bytesWritten,
-                uri = published?.toString(),
-                averageBps = result.averageBytesPerSecond,
-                peakConnections = result.peakConnections,
-                fallbackReason = result.fallbackReason,
-                sha256 = result.sha256,
+                id,
+                if (paused) DownloadState.PAUSED else DownloadState.CANCELLED,
+                lastBytes.get(),
             )
-            if (published == null) {
-                repository.markFinished(
-                    id = id,
-                    state = DownloadState.FAILED,
-                    downloaded = result.bytesWritten,
-                    averageBps = result.averageBytesPerSecond,
-                    peakConnections = result.peakConnections,
-                    error = "downloaded, but could not be published to Downloads",
-                )
-            }
+        } else if (result.state == DownloadState.COMPLETED) {
+            publishAndFinish(id, entity.fileName, entity.mimeType, result)
         } else {
             repository.markFinished(
                 id = id,
@@ -184,9 +181,81 @@ class DownloadService : Service() {
             )
         }
 
-        stopForegroundCompat()
-        releaseLocks()
-        stopSelf()
+        finishJob(id)
+    }
+
+    /** Writes the finished file where other apps can open it, and records that it happened. */
+    private suspend fun publishAndFinish(id: Long, fileName: String, mimeType: String, result: DownloadResult) {
+        val published = MediaPublisher.publish(this, File(result.file), fileName, mimeType)
+        repository.markFinished(
+            id = id,
+            state = result.state,
+            downloaded = result.bytesWritten,
+            uri = published?.toString(),
+            averageBps = result.averageBytesPerSecond,
+            peakConnections = result.peakConnections,
+            fallbackReason = result.fallbackReason,
+            sha256 = result.sha256,
+        )
+        if (published == null) {
+            repository.markFinished(
+                id = id,
+                state = DownloadState.FAILED,
+                downloaded = result.bytesWritten,
+                averageBps = result.averageBytesPerSecond,
+                peakConnections = result.peakConnections,
+                error = "downloaded, but could not be published to Downloads",
+            )
+        }
+    }
+
+    private fun finishJob(id: Long) {
+        synchronized(lock) {
+            engines.remove(id)
+            pauseRequested.remove(id)
+            jobs.remove(id)
+        }
+        getSystemService(NotificationManager::class.java)?.cancel(Notifications.notificationId(id))
+        if (synchronized(lock) { jobs.isEmpty() }) {
+            stopIfIdle()
+        } else {
+            pump()
+        }
+    }
+
+    // ------------------------------------------------------------------ actions
+    private fun pause(id: Long) {
+        if (id <= 0L) return
+        val engine = synchronized(lock) {
+            pauseRequested.add(id)
+            engines[id]
+        }
+        if (engine != null) {
+            engine.cancel()
+        } else {
+            scope.launch {
+                val entity = repository.find(id) ?: return@launch
+                if (entity.state == DownloadState.QUEUED.name || entity.state == DownloadState.RUNNING.name) {
+                    repository.markFinished(id, DownloadState.PAUSED, entity.downloadedBytes)
+                }
+            }
+        }
+    }
+
+    private fun cancel(id: Long) {
+        if (id <= 0L) return
+        val engine = synchronized(lock) {
+            pauseRequested.remove(id)
+            engines[id]
+        }
+        if (engine != null) {
+            engine.cancel()
+        } else {
+            scope.launch {
+                val entity = repository.find(id) ?: return@launch
+                repository.markFinished(id, DownloadState.CANCELLED, entity.downloadedBytes)
+            }
+        }
     }
 
     private fun onProgress(id: Long, progress: DownloadProgress, lastUpdate: AtomicLong) {
@@ -195,11 +264,11 @@ class DownloadService : Service() {
         lastUpdate.set(now)
 
         val notification = Notifications.build(this, getString(R.string.download_in_progress), progress, id)
-        val manager = getSystemService(android.app.NotificationManager::class.java)
-        manager.notify(Notifications.NOTIFICATION_ID, notification)
+        getSystemService(NotificationManager::class.java)
+            ?.notify(Notifications.notificationId(id), notification)
 
         scope.launch {
-            (application as IdmApp).repository.updateProgress(
+            repository.updateProgress(
                 id,
                 progress.downloadedBytes,
                 progress.totalBytes,
@@ -209,20 +278,43 @@ class DownloadService : Service() {
         }
     }
 
-    private fun stopForegroundCompat() {
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    // ------------------------------------------------------------------ lifecycle
+    private fun ensureForeground() {
+        if (inForeground) return
+        ServiceCompat.startForeground(
+            this,
+            Notifications.SUMMARY_ID,
+            Notifications.summary(this, synchronized(lock) { jobs.size }),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+        )
+        inForeground = true
+        acquireLocks()
+    }
+
+    private fun stopIfIdle() {
+        if (synchronized(lock) { jobs.isNotEmpty() }) return
+        releaseLocks()
+        if (inForeground) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            inForeground = false
+        }
+        stopSelf()
     }
 
     private fun acquireLocks() {
-        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "idm:download").apply {
-            setReferenceCounted(false)
-            acquire(60 * 60 * 1000L)
+        if (wakeLock == null) {
+            val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "idm:download").apply {
+                setReferenceCounted(false)
+                acquire(60 * 60 * 1000L)
+            }
         }
-        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "idm:wifi").apply {
-            setReferenceCounted(false)
-            acquire()
+        if (wifiLock == null) {
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "idm:wifi").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
         }
     }
 
@@ -234,7 +326,7 @@ class DownloadService : Service() {
     }
 
     override fun onDestroy() {
-        engine?.cancel()
+        synchronized(lock) { engines.values.toList() }.forEach { runCatching { it.cancel() } }
         scope.cancel()
         releaseLocks()
         super.onDestroy()
@@ -244,6 +336,7 @@ class DownloadService : Service() {
         const val ACTION_START = "ir.idm.app.START"
         const val ACTION_CANCEL = "ir.idm.app.CANCEL"
         const val ACTION_PAUSE = "ir.idm.app.PAUSE"
+        const val ACTION_RESUME = "ir.idm.app.RESUME"
         const val EXTRA_ID = "downloadId"
         const val EXTRA_URL = "url"
 
@@ -252,6 +345,15 @@ class DownloadService : Service() {
                 action = ACTION_START
                 putExtra(EXTRA_ID, id)
                 putExtra(EXTRA_URL, url)
+            }
+            androidx.core.content.ContextCompat.startForegroundService(context, intent)
+        }
+
+        /** Re-queue a paused download and let the pump decide when it starts. */
+        fun resume(context: Context, id: Long) {
+            val intent = Intent(context, DownloadService::class.java).apply {
+                action = ACTION_RESUME
+                putExtra(EXTRA_ID, id)
             }
             androidx.core.content.ContextCompat.startForegroundService(context, intent)
         }

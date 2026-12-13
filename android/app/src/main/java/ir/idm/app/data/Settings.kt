@@ -21,12 +21,15 @@ import kotlinx.coroutines.flow.map
 data class DownloadSettings(
     val maxConnections: Int = DEFAULT_MAX_CONNECTIONS,
     val wifiOnly: Boolean = false,
+    /** How many downloads may run at the same time. */
+    val maxConcurrentDownloads: Int = DEFAULT_MAX_CONCURRENT,
     /** 0 means "no limit". */
     val speedLimitKBps: Int = 0,
 ) {
     fun sanitized(): DownloadSettings = copy(
         maxConnections = maxConnections.coerceIn(MIN_CONNECTIONS, MAX_CONNECTIONS),
         speedLimitKBps = speedLimitKBps.coerceIn(0, MAX_SPEED_LIMIT_KBPS),
+        maxConcurrentDownloads = maxConcurrentDownloads.coerceIn(MIN_CONCURRENT, MAX_CONCURRENT),
     )
 
     val speedLimitBytesPerSecond: Long
@@ -39,6 +42,9 @@ data class DownloadSettings(
         const val MIN_CONNECTIONS = 2
         const val MAX_CONNECTIONS = 16
         const val DEFAULT_MAX_CONNECTIONS = 8
+        const val MIN_CONCURRENT = 1
+        const val MAX_CONCURRENT = 4
+        const val DEFAULT_MAX_CONCURRENT = 2
         const val SPEED_STEP_KBPS = 128
         const val MAX_SPEED_LIMIT_KBPS = 512 * 1024
     }
@@ -53,6 +59,7 @@ class SettingsStore(private val context: Context) {
         val MAX_CONNECTIONS = intPreferencesKey("max_connections")
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         val SPEED_LIMIT_KBPS = intPreferencesKey("speed_limit_kbps")
+        val MAX_CONCURRENT = intPreferencesKey("max_concurrent_downloads")
     }
 
     val settings: Flow<DownloadSettings> = context.settingsDataStore.data.map { prefs ->
@@ -60,6 +67,7 @@ class SettingsStore(private val context: Context) {
             maxConnections = prefs[Keys.MAX_CONNECTIONS] ?: DownloadSettings.DEFAULT_MAX_CONNECTIONS,
             wifiOnly = prefs[Keys.WIFI_ONLY] ?: false,
             speedLimitKBps = prefs[Keys.SPEED_LIMIT_KBPS] ?: 0,
+            maxConcurrentDownloads = prefs[Keys.MAX_CONCURRENT] ?: DownloadSettings.DEFAULT_MAX_CONCURRENT,
         ).sanitized()
     }
 
@@ -71,6 +79,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setWifiOnly(value: Boolean) {
         context.settingsDataStore.edit { it[Keys.WIFI_ONLY] = value }
+    }
+
+    suspend fun setMaxConcurrentDownloads(value: Int) {
+        context.settingsDataStore.edit { it[Keys.MAX_CONCURRENT] = value }
     }
 
     suspend fun setSpeedLimitKBps(value: Int) {

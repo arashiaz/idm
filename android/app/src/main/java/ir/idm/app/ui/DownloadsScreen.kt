@@ -21,6 +21,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -33,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,16 +43,47 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.idm.app.data.ChunkEntity
 import ir.idm.app.data.DownloadEntity
 import ir.idm.app.data.DownloadSettings
+import ir.idm.app.data.UrlExtractor
 import ir.idm.core.DownloadState
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DownloadsScreen(viewModel: DownloadsViewModel = viewModel()) {
+fun DownloadsScreen(
+    viewModel: DownloadsViewModel = viewModel(),
+    initialUrl: String? = null,
+    onUrlConsumed: () -> Unit = {},
+) {
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val chunksByDownload by viewModel.chunks.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var url by rememberSaveable { mutableStateOf("") }
+    var tab by rememberSaveable { mutableStateOf(0) }
+    val clipboard = LocalClipboardManager.current
+
+    // A link shared from the browser starts downloading without any typing.
+    LaunchedEffect(initialUrl) {
+        val incoming = initialUrl ?: return@LaunchedEffect
+        url = incoming
+        viewModel.enqueue(incoming)
+        tab = 0
+        onUrlConsumed()
+    }
+
+    val active = downloads.filter {
+        it.state == DownloadState.QUEUED.name ||
+            it.state == DownloadState.RUNNING.name ||
+            it.state == DownloadState.PAUSED.name
+    }
+    val completed = downloads.filter { it.state == DownloadState.COMPLETED.name }
+    val broken = downloads.filter {
+        it.state == DownloadState.FAILED.name || it.state == DownloadState.CANCELLED.name
+    }
+    val visible = when (tab) {
+        0 -> active
+        1 -> completed
+        else -> broken
+    }
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("IDM") }) },
@@ -63,9 +97,16 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = viewModel()) {
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
+                TextButton(
+                    onClick = { UrlExtractor.firstUrl(clipboard.getText()?.text)?.let { url = it } },
+                    modifier = Modifier.padding(start = 4.dp),
+                ) { Text("Paste") }
                 Button(
-                    onClick = { viewModel.enqueue(url) },
-                    modifier = Modifier.padding(start = 8.dp),
+                    onClick = {
+                        viewModel.enqueue(url)
+                        tab = 0
+                    },
+                    modifier = Modifier.padding(start = 4.dp),
                 ) { Text("Download") }
             }
 
@@ -74,13 +115,25 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = viewModel()) {
                 onConnections = viewModel::setMaxConnections,
                 onWifiOnly = viewModel::setWifiOnly,
                 onSpeedLimit = viewModel::setSpeedLimitKBps,
+                onParallelDownloads = viewModel::setMaxConcurrentDownloads,
             )
 
+            TabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 12.dp)) {
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Active ${active.size}") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Done ${completed.size}") })
+                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Failed ${broken.size}") })
+            }
+            if (tab == 1 && completed.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = viewModel::removeFinished) { Text("Clear finished") }
+                }
+            }
+
             LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(top = 16.dp),
+                modifier = Modifier.fillMaxSize().padding(top = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(downloads, key = { it.id }) { download ->
+                items(visible, key = { it.id }) { download ->
                     DownloadCard(
                         download = download,
                         segments = chunksByDownload[download.id].orEmpty(),
@@ -119,6 +172,11 @@ private fun DownloadCard(
     val elapsedMillis = download.elapsedMillis +
         if (running) (download.runningSince?.let { (tick - it).coerceAtLeast(0L) } ?: 0L) else 0L
     val speedBps = if (running) download.liveBps else download.averageBps
+    val etaMillis = if (running && speedBps > 0 && total != null && total > download.downloadedBytes) {
+        (((total - download.downloadedBytes) / speedBps) * 1000).toLong()
+    } else {
+        null
+    }
     val fraction = remember(download.downloadedBytes, total) {
         if (total != null && total > 0) (download.downloadedBytes.toFloat() / total).coerceIn(0f, 1f) else null
     }
@@ -147,6 +205,11 @@ private fun DownloadCard(
                             if (speedBps > 0) {
                                 if (isNotEmpty()) append("  ·  ")
                                 append("%.2f MB/s".format(speedBps / 1e6))
+                            }
+                            if (etaMillis != null && etaMillis > 0) {
+                                if (isNotEmpty()) append("  ·  ")
+                                append("ETA ")
+                                append(formatDuration(etaMillis))
                             }
                             val conns = if (running) download.connections else download.peakConnections
                             if (conns > 0) {
@@ -269,6 +332,7 @@ private fun SettingsPanel(
     onConnections: (Int) -> Unit,
     onWifiOnly: (Boolean) -> Unit,
     onSpeedLimit: (Int) -> Unit,
+    onParallelDownloads: (Int) -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -287,6 +351,28 @@ private fun SettingsPanel(
                 TextButton(
                     onClick = {
                         onConnections((settings.maxConnections + 1).coerceAtMost(DownloadSettings.MAX_CONNECTIONS))
+                    },
+                ) { Text("+") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Parallel downloads",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(
+                    onClick = {
+                        onParallelDownloads(
+                            (settings.maxConcurrentDownloads - 1).coerceAtLeast(DownloadSettings.MIN_CONCURRENT),
+                        )
+                    },
+                ) { Text("−") }
+                Text(ltr("${settings.maxConcurrentDownloads}"))
+                TextButton(
+                    onClick = {
+                        onParallelDownloads(
+                            (settings.maxConcurrentDownloads + 1).coerceAtMost(DownloadSettings.MAX_CONCURRENT),
+                        )
                     },
                 ) { Text("+") }
             }
