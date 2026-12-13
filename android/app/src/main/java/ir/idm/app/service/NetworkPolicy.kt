@@ -6,6 +6,11 @@ import android.net.NetworkCapabilities
 
 object NetworkPolicy {
 
+    /** The reason stored on a download that is parked until Wi-Fi comes back. */
+    const val WAITING_FOR_WIFI = "waiting for Wi-Fi (Wi-Fi only is on)"
+
+    fun isWaitingForWifi(error: String?): Boolean = error?.startsWith("waiting for Wi-Fi") == true
+
     fun isOnline(context: Context): Boolean {
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
         val network = manager.activeNetwork ?: return false

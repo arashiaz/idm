@@ -1,6 +1,9 @@
 package ir.idm.app.service
 
 import android.app.NotificationManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -50,10 +53,29 @@ class DownloadService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
+    private val connectivity: ConnectivityManager?
+        get() = getSystemService(ConnectivityManager::class.java)
+
+    /** Wi-Fi coming back resumes what "Wi-Fi only" parked; going away pauses what is running. */
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            recheckNetwork()
+        }
+
+        override fun onLost(network: Network) {
+            recheckNetwork()
+        }
+    }
+
     private val app: IdmApp get() = application as IdmApp
     private val repository get() = app.repository
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        runCatching { connectivity?.registerDefaultNetworkCallback(networkCallback) }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -104,6 +126,22 @@ class DownloadService : Service() {
         job.start()
     }
 
+    private fun recheckNetwork() {
+        scope.launch {
+            val settings = app.settingsStore.current()
+            val blocked = settings.blocksMeteredNetwork(NetworkPolicy.isMetered(this@DownloadService))
+            if (blocked) {
+                synchronized(lock) { engines.keys.toList() }.forEach { pause(it) }
+            } else {
+                val requeued = repository.requeueWaitingForWifi(NetworkPolicy::isWaitingForWifi)
+                if (requeued > 0) {
+                    ensureForeground()
+                    pump()
+                }
+            }
+        }
+    }
+
     private suspend fun runDownload(id: Long) {
         val entity = repository.find(id)
         if (entity == null) {
@@ -123,7 +161,7 @@ class DownloadService : Service() {
                 id,
                 DownloadState.PAUSED,
                 entity.downloadedBytes,
-                error = "waiting for Wi-Fi (Wi-Fi only is on)",
+                error = NetworkPolicy.WAITING_FOR_WIFI,
             )
             finishJob(id)
             return
@@ -163,10 +201,12 @@ class DownloadService : Service() {
 
         if (result == null) {
             val paused = synchronized(lock) { pauseRequested.contains(id) }
+            val parkedByPolicy = paused && settings.blocksMeteredNetwork(NetworkPolicy.isMetered(this))
             repository.markFinished(
                 id,
                 if (paused) DownloadState.PAUSED else DownloadState.CANCELLED,
                 lastBytes.get(),
+                error = if (parkedByPolicy) NetworkPolicy.WAITING_FOR_WIFI else null,
             )
         } else if (result.state == DownloadState.COMPLETED) {
             publishAndFinish(id, entity.fileName, entity.mimeType, result)
@@ -326,6 +366,7 @@ class DownloadService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
         synchronized(lock) { engines.values.toList() }.forEach { runCatching { it.cancel() } }
         scope.cancel()
         releaseLocks()

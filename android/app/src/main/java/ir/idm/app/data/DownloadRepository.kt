@@ -136,6 +136,13 @@ class DownloadRepository(
         }
     }
 
+    /** Downloads that were parked by "Wi-Fi only" go back in the queue when Wi-Fi returns. */
+    suspend fun requeueWaitingForWifi(isWaiting: (String?) -> Boolean): Int {
+        val parked = dao.byState(DownloadState.PAUSED.name).filter { isWaiting(it.error) }
+        parked.forEach { markQueued(it.id) }
+        return parked.size
+    }
+
     /** Clears the list of everything that is already over; published files stay where they are. */
     suspend fun removeFinished(): Int {
         val terminal = dao.byStates(
