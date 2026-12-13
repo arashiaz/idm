@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import ir.idm.app.IdmApp
 import ir.idm.app.data.ChunkEntity
 import ir.idm.app.data.DownloadEntity
+import ir.idm.app.data.DownloadSettings
+import ir.idm.app.data.SettingsStore
 import ir.idm.app.data.FileNames
 import ir.idm.app.data.MimeTypes
 import ir.idm.app.service.DownloadService
@@ -19,6 +21,7 @@ import kotlinx.coroutines.launch
 class DownloadsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = (application as IdmApp).repository
+    private val settingsStore: SettingsStore = (application as IdmApp).settingsStore
 
     val downloads: StateFlow<List<DownloadEntity>> = repository.downloads.stateIn(
         scope = viewModelScope,
@@ -31,6 +34,24 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyMap(),
     )
+
+    val settings: StateFlow<DownloadSettings> = settingsStore.settings.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = DownloadSettings(),
+    )
+
+    fun setMaxConnections(value: Int) {
+        viewModelScope.launch { settingsStore.setMaxConnections(value) }
+    }
+
+    fun setWifiOnly(value: Boolean) {
+        viewModelScope.launch { settingsStore.setWifiOnly(value) }
+    }
+
+    fun setSpeedLimitKBps(value: Int) {
+        viewModelScope.launch { settingsStore.setSpeedLimitKBps(value) }
+    }
 
     fun enqueue(rawUrl: String) {
         val url = rawUrl.trim()

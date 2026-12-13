@@ -88,6 +88,18 @@ class DownloadService : Service() {
             return
         }
 
+        val settings = app.settingsStore.current()
+        if (settings.blocksMeteredNetwork(NetworkPolicy.isMetered(this))) {
+            repository.markFinished(
+                id,
+                DownloadState.PAUSED,
+                entity.downloadedBytes,
+                error = "waiting for Wi-Fi (Wi-Fi only is on)",
+            )
+            stopSelf()
+            return
+        }
+
         val destination = File(repository.downloadDir(), entity.fileName)
         val lastUpdate = AtomicLong(0L)
         val finished = AtomicBoolean(false)
@@ -98,7 +110,8 @@ class DownloadService : Service() {
             source = HttpSource(app.httpClient),
             journal = repository.journalFor(id),
             scope = scope,
-            maxConnections = 8,
+            maxConnections = settings.maxConnections,
+            speedLimitBps = settings.speedLimitBytesPerSecond,
             onProgress = { progress ->
                 if (!finished.get()) onProgress(id, progress, lastUpdate)
             },

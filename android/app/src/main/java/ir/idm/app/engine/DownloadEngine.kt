@@ -64,6 +64,8 @@ class DownloadEngine(
     private val maxRetries: Int = 4,
     private val resume: Boolean = true,
     private val verifyHash: Boolean = true,
+    /** Total bytes per second for this download, shared by every connection. 0 = unlimited. */
+    private val speedLimitBps: Long = 0L,
     private val log: EngineLog = AndroidEngineLog,
     private val diskProbe: DiskProbe = StatFsProbe,
     private val onProgress: (DownloadProgress) -> Unit = {},
@@ -182,13 +184,14 @@ class DownloadEngine(
 
         val downloaded = AtomicLong(0L)
         val workers = mutableListOf<Job>()
+        val bucket = if (speedLimitBps > 0L) TokenBucket(speedLimitBps) else null
 
         fun ensureWorkers(target: Int) {
             val wanted = min(target, effectiveMax)
             while (scheduler.aliveWorkers < wanted) {
                 scheduler.workerEnter()
                 workers += launch(Dispatchers.IO) {
-                    workerLoop(scheduler, sink, info.finalUrl, headers, useRange, downloaded)
+                    workerLoop(scheduler, sink, info.finalUrl, headers, useRange, downloaded, bucket)
                 }
             }
         }
@@ -298,6 +301,7 @@ class DownloadEngine(
         headers: Map<String, String>,
         useRange: Boolean,
         downloaded: AtomicLong,
+        bucket: TokenBucket?,
     ) {
         try {
             while (true) {
@@ -305,7 +309,7 @@ class DownloadEngine(
                 var attempts = 0
                 while (true) {
                     try {
-                        streamChunk(sink, url, headers, chunk, useRange, downloaded)
+                        streamChunk(sink, url, headers, chunk, useRange, downloaded, bucket)
                         scheduler.finish(chunk, completed = true)
                         break
                     } catch (cancelledError: DownloadCancelledException) {
@@ -329,13 +333,14 @@ class DownloadEngine(
         }
     }
 
-    private fun streamChunk(
+    private suspend fun streamChunk(
         sink: FileSink,
         url: String,
         headers: Map<String, String>,
         chunk: Chunk,
         useRange: Boolean,
         downloaded: AtomicLong,
+        bucket: TokenBucket?,
     ) {
         if (cancelled.get()) throw DownloadCancelledException()
 
@@ -362,6 +367,7 @@ class DownloadEngine(
                 position += read
                 chunk.progress = position
                 downloaded.addAndGet(read.toLong())
+                bucket?.pace(read)
                 if (end != null && position >= end) break
             }
         }

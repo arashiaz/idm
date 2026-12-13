@@ -20,6 +20,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -38,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.idm.app.data.ChunkEntity
 import ir.idm.app.data.DownloadEntity
+import ir.idm.app.data.DownloadSettings
 import ir.idm.core.DownloadState
 import kotlinx.coroutines.delay
 
@@ -46,6 +48,7 @@ import kotlinx.coroutines.delay
 fun DownloadsScreen(viewModel: DownloadsViewModel = viewModel()) {
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val chunksByDownload by viewModel.chunks.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
     var url by rememberSaveable { mutableStateOf("") }
 
     Scaffold(
@@ -65,6 +68,13 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = viewModel()) {
                     modifier = Modifier.padding(start = 8.dp),
                 ) { Text("Download") }
             }
+
+            SettingsPanel(
+                settings = settings,
+                onConnections = viewModel::setMaxConnections,
+                onWifiOnly = viewModel::setWifiOnly,
+                onSpeedLimit = viewModel::setSpeedLimitKBps,
+            )
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(top = 16.dp),
@@ -229,6 +239,74 @@ private fun SegmentedProgressBar(
                         .fillMaxHeight()
                         .background(MaterialTheme.colorScheme.primary),
                 )
+            }
+        }
+    }
+}
+
+/**
+ * The knobs that change download behaviour. Deliberately inline and boring: no settings
+ * screen, no navigation, just the three values that matter before you press Download.
+ */
+@Composable
+private fun SettingsPanel(
+    settings: DownloadSettings,
+    onConnections: (Int) -> Unit,
+    onWifiOnly: (Boolean) -> Unit,
+    onSpeedLimit: (Int) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Connections",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(
+                    onClick = {
+                        onConnections((settings.maxConnections - 1).coerceAtLeast(DownloadSettings.MIN_CONNECTIONS))
+                    },
+                ) { Text("−") }
+                Text(ltr("${settings.maxConnections}"))
+                TextButton(
+                    onClick = {
+                        onConnections((settings.maxConnections + 1).coerceAtMost(DownloadSettings.MAX_CONNECTIONS))
+                    },
+                ) { Text("+") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Wi-Fi only",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Switch(checked = settings.wifiOnly, onCheckedChange = onWifiOnly)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Speed limit",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(
+                    onClick = {
+                        onSpeedLimit((settings.speedLimitKBps - DownloadSettings.SPEED_STEP_KBPS).coerceAtLeast(0))
+                    },
+                ) { Text("−") }
+                Text(
+                    ltr(
+                        if (settings.speedLimitKBps == 0) "off" else "${settings.speedLimitKBps} KB/s",
+                    ),
+                )
+                TextButton(
+                    onClick = {
+                        onSpeedLimit(
+                            (settings.speedLimitKBps + DownloadSettings.SPEED_STEP_KBPS)
+                                .coerceAtMost(DownloadSettings.MAX_SPEED_LIMIT_KBPS),
+                        )
+                    },
+                ) { Text("+") }
             }
         }
     }
