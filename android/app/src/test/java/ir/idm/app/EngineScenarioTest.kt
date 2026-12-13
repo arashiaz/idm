@@ -5,7 +5,11 @@ import ir.idm.app.engine.InsufficientSpaceException
 import ir.idm.core.DownloadState
 import ir.idm.core.InMemoryJournal
 import ir.idm.core.ParallelRefusedException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -28,6 +32,13 @@ class EngineScenarioTest {
     val tmp = TemporaryFolder()
 
     private val servers = mutableListOf<RangeServer>()
+
+    private fun partFile(destination: File): File =
+        File(destination.parentFile, destination.name + ".part")
+
+    /** Bytes already journaled, read from the resume journal itself. */
+    private suspend fun journalProgress(journal: InMemoryJournal, url: String): Long =
+        journal.load(url)?.chunks?.sumOf { it.progress - it.start } ?: 0L
 
     private fun describe(server: RangeServer): String =
         "requests=${server.requestCount.get()} probes=${server.probeCount.get()} " +
@@ -134,6 +145,35 @@ class EngineScenarioTest {
         assertArrayEquals(server.payload, destination.readBytes())
         assertTrue("expected a resume, restarted from ${result.resumedFrom}", result.resumedFrom > 0)
         assertEquals(sha256Of(server.payload), result.sha256)
+    }
+
+    @Test
+    fun cancellingKeepsTheJournalSoTheDownloadCanBeResumed() {
+        val server = newServer(configure = { bytesPerSecondPerConnection = 128L * 1024L })
+        val journal = InMemoryJournal()
+        val destination = File(tmp.newFolder(), "paused.bin")
+        val engine = testEngine(journal = journal)
+
+        runBlocking {
+            val job = launch(Dispatchers.IO) {
+                runCatching { engine.download(server.url(), destination) }
+            }
+            withTimeout(20_000) {
+                while (journalProgress(journal, server.url()) < 50_000L) delay(50)
+            }
+            engine.cancel()
+            job.join()
+        }
+
+        assertNotNull("pausing must keep the journal", runBlocking { journal.load(server.url()) })
+        assertTrue("the .part file must survive a pause", partFile(destination).exists())
+
+        server.bytesPerSecondPerConnection = null
+        val result = runBlocking { testEngine(journal = journal).download(server.url(), destination) }
+
+        assertEquals(DownloadState.COMPLETED, result.state)
+        assertTrue("resume should reuse the paused bytes, got ${result.resumedFrom}", result.resumedFrom > 0)
+        assertArrayEquals(server.payload, destination.readBytes())
     }
 
     @Test

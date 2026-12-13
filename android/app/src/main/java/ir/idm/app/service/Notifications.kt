@@ -67,6 +67,19 @@ object Notifications {
             }
         }
 
+        if (cancelId > 0 && progress != null) {
+            val pause = PendingIntent.getService(
+                context,
+                (cancelId + 1000).toInt(),
+                Intent(context, DownloadService::class.java).apply {
+                    action = DownloadService.ACTION_PAUSE
+                    putExtra(DownloadService.EXTRA_ID, cancelId)
+                },
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.addAction(0, context.getString(R.string.action_pause), pause)
+        }
+
         if (cancelId > 0) {
             val cancel = PendingIntent.getService(
                 context,

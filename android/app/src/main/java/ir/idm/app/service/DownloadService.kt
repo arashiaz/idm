@@ -39,6 +39,8 @@ class DownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
     private var engine: DownloadEngine? = null
+    /** Set when the user asked to pause, so the cancelled run is stored as PAUSED, not CANCELLED. */
+    private val pauseRequested = AtomicBoolean(false)
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
@@ -55,7 +57,12 @@ class DownloadService : Service() {
                     start(id, url)
                 }
             }
+            ACTION_PAUSE -> {
+                pauseRequested.set(true)
+                engine?.cancel()
+            }
             ACTION_CANCEL -> {
+                pauseRequested.set(false)
                 engine?.cancel()
             }
         }
@@ -103,6 +110,8 @@ class DownloadService : Service() {
         val destination = File(repository.downloadDir(), entity.fileName)
         val lastUpdate = AtomicLong(0L)
         val finished = AtomicBoolean(false)
+        val lastBytes = AtomicLong(entity.downloadedBytes)
+        pauseRequested.set(false)
 
         repository.markRunning(id, entity.totalBytes, entity.etag)
 
@@ -113,6 +122,7 @@ class DownloadService : Service() {
             maxConnections = settings.maxConnections,
             speedLimitBps = settings.speedLimitBytesPerSecond,
             onProgress = { progress ->
+                lastBytes.set(progress.downloadedBytes)
                 if (!finished.get()) onProgress(id, progress, lastUpdate)
             },
         )
@@ -133,7 +143,8 @@ class DownloadService : Service() {
         finished.set(true)
 
         if (result == null) {
-            repository.markFinished(id, DownloadState.CANCELLED, entity.downloadedBytes)
+            val state = if (pauseRequested.get()) DownloadState.PAUSED else DownloadState.CANCELLED
+            repository.markFinished(id, state, lastBytes.get())
         } else if (result.state == DownloadState.COMPLETED) {
             // Publish into shared storage so the file is actually openable and visible.
             val published = MediaPublisher.publish(
@@ -232,6 +243,7 @@ class DownloadService : Service() {
     companion object {
         const val ACTION_START = "ir.idm.app.START"
         const val ACTION_CANCEL = "ir.idm.app.CANCEL"
+        const val ACTION_PAUSE = "ir.idm.app.PAUSE"
         const val EXTRA_ID = "downloadId"
         const val EXTRA_URL = "url"
 
@@ -242,6 +254,14 @@ class DownloadService : Service() {
                 putExtra(EXTRA_URL, url)
             }
             androidx.core.content.ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun pause(context: Context, id: Long) {
+            val intent = Intent(context, DownloadService::class.java).apply {
+                action = ACTION_PAUSE
+                putExtra(EXTRA_ID, id)
+            }
+            context.startService(intent)
         }
 
         fun cancel(context: Context, id: Long) {

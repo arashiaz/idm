@@ -103,8 +103,9 @@ class DownloadRepository(
                 updatedAt = now,
             )
         )
-        if (state != DownloadState.RUNNING) {
-            dao.clearChunks(id) // the journal is only useful for an unfinished download
+        // Pause must keep the journal: it is exactly what resume needs.
+        if (state != DownloadState.RUNNING && state != DownloadState.PAUSED) {
+            dao.clearChunks(id)
         }
     }
 

@@ -85,6 +85,8 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = viewModel()) {
                         download = download,
                         segments = chunksByDownload[download.id].orEmpty(),
                         onOpen = { viewModel.open(download) },
+                        onPause = { viewModel.pause(download.id) },
+                        onResume = { viewModel.resume(download) },
                         onCancel = { viewModel.cancel(download.id) },
                         onRemove = { viewModel.remove(download.id) },
                     )
@@ -99,6 +101,8 @@ private fun DownloadCard(
     download: DownloadEntity,
     segments: List<ChunkEntity>,
     onOpen: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
     onCancel: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -175,13 +179,24 @@ private fun DownloadCard(
             }
             download.error?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                if (download.uri != null && download.state == DownloadState.COMPLETED.name) {
-                    TextButton(onClick = onOpen) { Text("Open") }
-                }
-                if (download.state == DownloadState.RUNNING.name || download.state == DownloadState.QUEUED.name) {
-                    TextButton(onClick = onCancel) { Text("Cancel") }
-                } else {
-                    TextButton(onClick = onRemove) { Text("Remove") }
+                when (download.state) {
+                    DownloadState.RUNNING.name -> {
+                        TextButton(onClick = onPause) { Text("Pause") }
+                        TextButton(onClick = onCancel) { Text("Cancel") }
+                    }
+                    DownloadState.QUEUED.name -> {
+                        TextButton(onClick = onCancel) { Text("Cancel") }
+                    }
+                    DownloadState.PAUSED.name -> {
+                        TextButton(onClick = onResume) { Text("Resume") }
+                        TextButton(onClick = onRemove) { Text("Remove") }
+                    }
+                    else -> {
+                        if (download.uri != null && download.state == DownloadState.COMPLETED.name) {
+                            TextButton(onClick = onOpen) { Text("Open") }
+                        }
+                        TextButton(onClick = onRemove) { Text("Remove") }
+                    }
                 }
             }
         }

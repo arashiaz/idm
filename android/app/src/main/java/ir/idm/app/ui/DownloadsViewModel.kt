@@ -73,6 +73,14 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         runCatching { getApplication<Application>().startActivity(intent) }
     }
 
+    fun pause(id: Long) {
+        DownloadService.pause(getApplication(), id)
+    }
+
+    fun resume(download: DownloadEntity) {
+        DownloadService.start(getApplication(), download.id, download.url)
+    }
+
     fun cancel(id: Long) {
         DownloadService.cancel(getApplication(), id)
     }
