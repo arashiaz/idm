@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.min
 
@@ -68,6 +69,8 @@ class DownloadEngine(
     private val speedLimitBps: Long = 0L,
     private val log: EngineLog = AndroidEngineLog,
     private val diskProbe: DiskProbe = StatFsProbe,
+    /** Additional URLs that serve the same bytes (mirrors). Chunks are spread over them. */
+    private val mirrors: List<String> = emptyList(),
     private val onProgress: (DownloadProgress) -> Unit = {},
 ) {
     private val cancelled = AtomicBoolean(false)
@@ -131,6 +134,24 @@ class DownloadEngine(
             "probe ${info.finalUrl}: length=$length ranges=${info.acceptRanges} " +
                 "etag=${info.etag?.take(24)} max=$effectiveMax adaptive=$effectiveAdaptive",
         )
+        // A mirror only counts if it serves the same file and supports Range.
+        val mirrorUrls = if (!useRange || mirrors.isEmpty()) {
+            emptyList()
+        } else {
+            mirrors.mapNotNull { mirror ->
+                val mirrorInfo = runCatching { source.probe(mirror, headers) }.getOrNull()
+                when {
+                    mirrorInfo == null -> null
+                    !mirrorInfo.acceptRanges -> null
+                    mirrorInfo.contentLength != length -> null
+                    else -> mirrorInfo.finalUrl
+                }
+            }
+        }
+        if (mirrors.isNotEmpty()) {
+            log.i("mirrors: ${mirrorUrls.size} usable of ${mirrors.size} (length=$length)")
+        }
+
         val effectiveMinChunk = ChunkPlan.chooseMinChunkSize(length, minChunkSize)
 
         val partFile = File(destination.parentFile, destination.name + ".part")
@@ -185,13 +206,15 @@ class DownloadEngine(
         val downloaded = AtomicLong(0L)
         val workers = mutableListOf<Job>()
         val bucket = if (speedLimitBps > 0L) TokenBucket(speedLimitBps) else null
+        val targets = listOf(info.finalUrl) + mirrorUrls
+        val rotation = AtomicInteger(0)
 
         fun ensureWorkers(target: Int) {
             val wanted = min(target, effectiveMax)
             while (scheduler.aliveWorkers < wanted) {
                 scheduler.workerEnter()
                 workers += launch(Dispatchers.IO) {
-                    workerLoop(scheduler, sink, info.finalUrl, headers, useRange, downloaded, bucket)
+                    workerLoop(scheduler, sink, targets, rotation, headers, useRange, downloaded, bucket)
                 }
             }
         }
@@ -290,6 +313,7 @@ class DownloadEngine(
             resumedFrom = resumedBytes,
             fallbackReason = fallbackReason,
             sha256 = sha256,
+            mirrorsUsed = mirrorUrls.size,
         )
     }
 
@@ -297,7 +321,8 @@ class DownloadEngine(
     private suspend fun workerLoop(
         scheduler: ChunkScheduler,
         sink: FileSink,
-        url: String,
+        targets: List<String>,
+        rotation: AtomicInteger,
         headers: Map<String, String>,
         useRange: Boolean,
         downloaded: AtomicLong,
@@ -306,10 +331,13 @@ class DownloadEngine(
         try {
             while (true) {
                 val chunk = scheduler.acquire() ?: return
+                // Spread chunks round-robin over the primary and its mirrors.
+                val base = rotation.getAndIncrement()
                 var attempts = 0
                 while (true) {
                     try {
-                        streamChunk(sink, url, headers, chunk, useRange, downloaded, bucket)
+                        val target = targets[((base + attempts) % targets.size + targets.size) % targets.size]
+                        streamChunk(sink, target, headers, chunk, useRange, downloaded, bucket)
                         scheduler.finish(chunk, completed = true)
                         break
                     } catch (cancelledError: DownloadCancelledException) {

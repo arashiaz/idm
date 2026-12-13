@@ -10,6 +10,7 @@ import ir.idm.app.data.ChunkEntity
 import ir.idm.app.data.DownloadEntity
 import ir.idm.app.data.DownloadSettings
 import ir.idm.app.data.SettingsStore
+import ir.idm.app.data.UrlExtractor
 import ir.idm.app.data.FileNames
 import ir.idm.app.data.MimeTypes
 import ir.idm.app.service.DownloadService
@@ -58,12 +59,14 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun enqueue(rawUrl: String) {
-        val url = rawUrl.trim()
-        if (url.isEmpty()) return
+        // Several links in the box mean "the same file, more than one host".
+        val urls = UrlExtractor.allUrls(rawUrl)
+        if (urls.isEmpty()) return
+        val url = urls.first()
         val context = getApplication<Application>()
         viewModelScope.launch {
             val name = FileNames.fromUrl(url)
-            val id = repository.enqueue(url, name, MimeTypes.forName(name))
+            val id = repository.enqueue(url, name, MimeTypes.forName(name), mirrors = urls.drop(1))
             DownloadService.start(context, id, url)
         }
     }

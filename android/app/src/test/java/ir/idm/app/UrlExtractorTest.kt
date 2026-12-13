@@ -28,6 +28,12 @@ class UrlExtractorTest {
     }
 
     @Test
+    fun collectsEveryDistinctLinkAsAPotentialMirror() {
+        val text = "https://a.example/f.bin https://b.example/f.bin\nhttps://a.example/f.bin"
+        assertEquals(listOf("https://a.example/f.bin", "https://b.example/f.bin"), UrlExtractor.allUrls(text))
+    }
+
+    @Test
     fun refusesTextWithoutALink() {
         assertNull(UrlExtractor.firstUrl(null))
         assertNull(UrlExtractor.firstUrl(""))

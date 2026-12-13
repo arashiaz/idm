@@ -27,6 +27,8 @@ class RangeServer(
     var chunkedOnly: Boolean = false,
     /** Truncate every range response after this many bytes, then close the socket. */
     var truncateAfterBytes: Int? = null,
+    /** Answer every range request with HTTP 500, like a mirror that lost the file. */
+    var failRanges: Boolean = false,
     /** Per-connection throughput cap, the way `tools/throttle_server.py` does it. */
     var bytesPerSecondPerConnection: Long? = null,
 ) : Dispatcher() {
@@ -40,6 +42,7 @@ class RangeServer(
     val requestCount = AtomicInteger(0)
     val probeCount = AtomicInteger(0)
     val refusedCount = AtomicInteger(0)
+    val failedRanges = AtomicInteger(0)
     val servedRanges = AtomicInteger(0)
 
     /** Refuse the next [count] range requests (the probe always goes through). */
@@ -76,6 +79,11 @@ class RangeServer(
             val refused = MockResponse().setResponseCode(refusalStatus)
             refusalRetryAfter?.let { refused.setHeader("Retry-After", it) }
             return refused
+        }
+
+        if (failRanges) {
+            failedRanges.incrementAndGet()
+            return MockResponse().setResponseCode(500)
         }
 
         if (!honourRange || range == null) return fullBody()

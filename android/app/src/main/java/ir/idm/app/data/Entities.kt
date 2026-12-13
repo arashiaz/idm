@@ -31,6 +31,10 @@ data class DownloadEntity(
     val error: String? = null,
     /** SHA-256 of the finished file; null while unfinished or when verification is off. */
     val sha256: String? = null,
+    /** Extra URLs for the same file, space separated; null when there are none. */
+    val mirrorUrls: String? = null,
+    /** How many mirrors actually took part in the finished download. */
+    val mirrorsUsed: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )

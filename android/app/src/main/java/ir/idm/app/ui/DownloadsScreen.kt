@@ -93,7 +93,7 @@ fun DownloadsScreen(
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("https://...") },
+                    label = { Text("https://...  (more links = mirrors)") },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
@@ -223,6 +223,9 @@ private fun DownloadCard(
             }
             download.sha256?.let { hash ->
                 Text(ltr("sha256 " + hash.take(16) + "…  ✓"), style = MaterialTheme.typography.bodySmall)
+            }
+            if (download.mirrorsUsed > 0) {
+                Text(ltr("${download.mirrorsUsed + 1} sources"), style = MaterialTheme.typography.bodySmall)
             }
             download.fallbackReason?.let {
                 Text(ltr("note: $it"), style = MaterialTheme.typography.bodySmall)

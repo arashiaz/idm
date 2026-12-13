@@ -31,6 +31,7 @@ fun testEngine(
     adaptive: Boolean = true,
     disk: DiskProbe = DiskProbe { Long.MAX_VALUE },
     speedLimitBps: Long = 0L,
+    mirrors: List<String> = emptyList(),
     log: EngineLog = EngineLog.None,
 ): DownloadEngine = DownloadEngine(
     source = HttpSource(sharedClient),
@@ -43,6 +44,7 @@ fun testEngine(
     log = log,
     diskProbe = disk,
     speedLimitBps = speedLimitBps,
+    mirrors = mirrors,
 )
 
 /** Prints the engine's own log so a failing CI run explains itself. */

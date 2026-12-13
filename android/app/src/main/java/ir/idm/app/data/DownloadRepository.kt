@@ -17,13 +17,19 @@ class DownloadRepository(
     val chunks: Flow<Map<Long, List<ChunkEntity>>> =
         dao.observeChunks().map { rows -> rows.groupBy { it.downloadId } }
 
-    suspend fun enqueue(url: String, fileName: String, mimeType: String): Long =
+    suspend fun enqueue(
+        url: String,
+        fileName: String,
+        mimeType: String,
+        mirrors: List<String> = emptyList(),
+    ): Long =
         dao.insert(
             DownloadEntity(
                 url = url,
                 fileName = fileName,
                 mimeType = mimeType,
                 state = DownloadState.QUEUED.name,
+                mirrorUrls = mirrors.takeIf { it.isNotEmpty() }?.joinToString(" "),
             )
         )
 
@@ -96,6 +102,7 @@ class DownloadRepository(
         fallbackReason: String? = null,
         error: String? = null,
         sha256: String? = null,
+        mirrorsUsed: Int = 0,
     ) {
         val current = dao.find(id) ?: return
         val now = System.currentTimeMillis()
@@ -114,6 +121,7 @@ class DownloadRepository(
                 fallbackReason = fallbackReason,
                 error = error,
                 sha256 = sha256 ?: current.sha256,
+                mirrorsUsed = mirrorsUsed,
                 connections = 0,
                 updatedAt = now,
             )

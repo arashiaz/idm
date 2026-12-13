@@ -174,8 +174,14 @@ class DownloadService : Service() {
 
         repository.markRunning(id, entity.totalBytes, entity.etag)
 
+        val mirrors = entity.mirrorUrls
+            ?.split(' ')
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+
         val engine = DownloadEngine(
             source = HttpSource(app.httpClient),
+            mirrors = mirrors,
             journal = repository.journalFor(id),
             scope = scope,
             maxConnections = settings.maxConnections,
@@ -236,6 +242,7 @@ class DownloadService : Service() {
             peakConnections = result.peakConnections,
             fallbackReason = result.fallbackReason,
             sha256 = result.sha256,
+            mirrorsUsed = result.mirrorsUsed,
         )
         if (published == null) {
             repository.markFinished(

@@ -48,6 +48,8 @@ data class DownloadResult(
     val fallbackReason: String? = null,
     /** SHA-256 of the finished file, computed once before it is published. */
     val sha256: String? = null,
+    /** How many extra sources (mirrors) actually took part in this download. */
+    val mirrorsUsed: Int = 0,
 )
 
 /** Anything that can persist chunk offsets between runs (Room in the app). */
