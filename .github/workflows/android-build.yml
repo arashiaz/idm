@@ -92,8 +92,8 @@ jobs:
           failures=$(grep -ho 'failures="[0-9]*"' app/build/test-results/testDebugUnitTest/*.xml |
                      sed 's/[^0-9]//g' | awk '{s+=$1} END {print s+0}')
           echo "unit tests executed: $total (failures: $failures)"
-          if [ "$total" -lt 20 ]; then
-            echo "::error::expected at least 20 unit tests, found $total - did the test source set get dropped?"
+          if [ "$total" -lt 30 ]; then
+            echo "::error::expected at least 30 unit tests, found $total - did the test source set get dropped?"
             exit 1
           fi
           if [ "$failures" -ne 0 ]; then
