@@ -43,6 +43,22 @@ internal fun fallbackLadder(maxConnections: Int, adaptive: Boolean): List<Int> =
         listOf(maxOf(1, maxConnections / 2), maxOf(1, maxConnections / 4), 1).distinct()
     }
 
+private const val LARGE_FILE_BYTES = 32L * 1024 * 1024
+
+/**
+ * How big one chunk should be.
+ *
+ * Small files keep the core policy (smaller chunks, so several connections can help).
+ * Large files get chunks of about `length / 64`, between 1MB and 8MB: a 100MB file then
+ * needs ~60 range requests instead of ~440, and the per-request latency stops dominating.
+ */
+internal fun chunkSizeFor(length: Long?, configured: Long): Long {
+    val base = ChunkPlan.chooseMinChunkSize(length, configured)
+    if (length == null || length <= LARGE_FILE_BYTES) return base
+    val scaled = (length / 64L).coerceIn(1024L * 1024L, 8L * 1024L * 1024L)
+    return maxOf(base, scaled)
+}
+
 /**
  * The adaptive download engine (Android side).
  *
@@ -152,7 +168,7 @@ class DownloadEngine(
             log.i("mirrors: ${mirrorUrls.size} usable of ${mirrors.size} (length=$length)")
         }
 
-        val effectiveMinChunk = ChunkPlan.chooseMinChunkSize(length, minChunkSize)
+        val effectiveMinChunk = chunkSizeFor(length, minChunkSize)
 
         val partFile = File(destination.parentFile, destination.name + ".part")
         destination.parentFile?.mkdirs()
@@ -220,9 +236,12 @@ class DownloadEngine(
         }
 
         var lastBytes = 0L
-        var lastNanos = System.nanoTime()
-        var lastJournal = 0L
-        var lastProgress = 0L
+        var lastSampleNanos = System.nanoTime()
+        var lastJournalNanos = 0L
+        var lastSavedBytes = 0L
+        var lastSavedDone = -1
+        var lastProgressNanos = 0L
+        var speed = 0.0
 
         try {
             ensureWorkers(startTarget)
@@ -233,30 +252,41 @@ class DownloadEngine(
 
                 val now = System.nanoTime()
                 val bytes = downloaded.get()
-                val seconds = (now - lastNanos).coerceAtLeast(1L) / 1e9
-                val speed = (bytes - lastBytes) / seconds
-                lastBytes = bytes
-                lastNanos = now
 
-                if (controller != null) {
-                    val decision = controller.tick(speed, now)
-                    if (decision.action != ir.idm.core.ControllerAction.HOLD) {
-                        log.d("controller ${decision.action} -> ${decision.targetConnections} " +
-                            "(${String.format("%.2f", speed / 1048576)} MB/s)")
-                    }
-                    if (decision.targetConnections != scheduler.target) {
-                        scheduler.setTarget(decision.targetConnections)
+                // Throughput is sampled over half a second: 100ms windows are so noisy that
+                // the hill-climb oscillated exactly when the connection count mattered.
+                if (now - lastSampleNanos >= 500_000_000L) {
+                    val seconds = (now - lastSampleNanos).coerceAtLeast(1L) / 1e9
+                    speed = (bytes - lastBytes) / seconds
+                    lastBytes = bytes
+                    lastSampleNanos = now
+
+                    if (controller != null) {
+                        val decision = controller.tick(speed, now)
+                        if (decision.action != ir.idm.core.ControllerAction.HOLD) {
+                            log.d("controller ${decision.action} -> ${decision.targetConnections} " +
+                                "(${String.format("%.2f", speed / 1048576)} MB/s)")
+                        }
+                        if (decision.targetConnections != scheduler.target) {
+                            scheduler.setTarget(decision.targetConnections)
+                        }
                     }
                 }
                 ensureWorkers(scheduler.target)
 
-                if (now - lastJournal > 500_000_000L) {
+                // Journal writes used to be a full delete+insert of every chunk twice a second.
+                // Now only when something finished or a megabyte was gained, at most once a second.
+                val gained = bytes - lastSavedBytes
+                val done = scheduler.doneChunks()
+                if (now - lastJournalNanos >= 1_000_000_000L && (done != lastSavedDone || gained >= 1024L * 1024L)) {
                     saveJournal(info, scheduler)
-                    lastJournal = now
+                    lastJournalNanos = now
+                    lastSavedBytes = bytes
+                    lastSavedDone = done
                 }
-                if (now - lastProgress > 250_000_000L) {
+                if (now - lastProgressNanos >= 250_000_000L) {
                     emitProgress(downloaded.get() + resumedBytes, length, speed, scheduler)
-                    lastProgress = now
+                    lastProgressNanos = now
                 }
             }
         } finally {
@@ -301,7 +331,8 @@ class DownloadEngine(
         log.i(
             "done ${info.finalUrl}: ${written}B in ${String.format("%.2f", elapsed)}s " +
                 "avg=${String.format("%.2f", written / elapsed.coerceAtLeast(0.001) / 1048576)}MB/s " +
-                "peak=${scheduler.peakConnections} fallback=$fallbackReason sha=${sha256?.take(12)}",
+                "peak=${scheduler.peakConnections} requests=${source.requestCount} " +
+                "chunk=${effectiveMinChunk / 1024}KB fallback=$fallbackReason sha=${sha256?.take(12)}",
         )
         DownloadResult(
             state = DownloadState.COMPLETED,
@@ -314,6 +345,7 @@ class DownloadEngine(
             fallbackReason = fallbackReason,
             sha256 = sha256,
             mirrorsUsed = mirrorUrls.size,
+            requests = source.requestCount,
         )
     }
 

@@ -82,6 +82,7 @@ class EngineScenarioTest {
         assertNull(result.fallbackReason)
         assertTrue("expected more than one connection, got ${result.peakConnections}", result.peakConnections >= 2)
         assertEquals(sha256Of(server.payload), result.sha256)
+        assertTrue("expected at least a probe and one range, got ${result.requests}", result.requests >= 2)
     }
 
     @Test

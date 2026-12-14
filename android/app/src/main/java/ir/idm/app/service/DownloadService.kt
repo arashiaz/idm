@@ -243,6 +243,7 @@ class DownloadService : Service() {
             fallbackReason = result.fallbackReason,
             sha256 = result.sha256,
             mirrorsUsed = result.mirrorsUsed,
+            requests = result.requests,
         )
         if (published == null) {
             repository.markFinished(

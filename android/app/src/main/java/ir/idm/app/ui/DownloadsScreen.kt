@@ -224,6 +224,9 @@ private fun DownloadCard(
             download.sha256?.let { hash ->
                 Text(ltr("sha256 " + hash.take(16) + "…  ✓"), style = MaterialTheme.typography.bodySmall)
             }
+            if (download.requests > 0) {
+                Text(ltr("${download.requests} requests"), style = MaterialTheme.typography.bodySmall)
+            }
             if (download.mirrorsUsed > 0) {
                 Text(ltr("${download.mirrorsUsed + 1} sources"), style = MaterialTheme.typography.bodySmall)
             }

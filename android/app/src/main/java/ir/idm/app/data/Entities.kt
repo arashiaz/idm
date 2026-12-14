@@ -35,6 +35,8 @@ data class DownloadEntity(
     val mirrorUrls: String? = null,
     /** How many mirrors actually took part in the finished download. */
     val mirrorsUsed: Int = 0,
+    /** HTTP requests the finished download spent, probe included. */
+    val requests: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )

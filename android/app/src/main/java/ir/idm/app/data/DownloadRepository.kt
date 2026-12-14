@@ -103,6 +103,7 @@ class DownloadRepository(
         error: String? = null,
         sha256: String? = null,
         mirrorsUsed: Int = 0,
+        requests: Int = 0,
     ) {
         val current = dao.find(id) ?: return
         val now = System.currentTimeMillis()
@@ -122,6 +123,7 @@ class DownloadRepository(
                 error = error,
                 sha256 = sha256 ?: current.sha256,
                 mirrorsUsed = mirrorsUsed,
+                requests = requests,
                 connections = 0,
                 updatedAt = now,
             )

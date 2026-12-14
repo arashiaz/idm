@@ -23,6 +23,15 @@ class HttpSource(
     private val userAgent: String = "idm-android/0.1",
 ) {
 
+    private val counter = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** HTTP requests this source has made (probes included); a health metric worth showing. */
+    val requestCount: Int get() = counter.get()
+
+    private fun count() {
+        counter.incrementAndGet()
+    }
+
     fun probe(url: String, headers: Map<String, String> = emptyMap()): ProbeInfo {
         val request = Request.Builder()
             .url(url)
@@ -34,6 +43,7 @@ class HttpSource(
             .get()
             .build()
 
+        count()
         client.newCall(request).execute().use { response ->
             if (response.code == 429 || response.code == 403 || response.code == 503) {
                 throw ParallelRefusedException(
@@ -83,6 +93,7 @@ class HttpSource(
             .get()
             .build()
 
+        count()
         val response = client.newCall(request).execute()
         when {
             response.code == 206 -> return RangeStream(response)
@@ -124,6 +135,7 @@ class HttpSource(
             .get()
             .build()
 
+        count()
         val response = client.newCall(request).execute()
         when {
             response.isSuccessful -> return RangeStream(response)

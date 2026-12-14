@@ -50,6 +50,8 @@ data class DownloadResult(
     val sha256: String? = null,
     /** How many extra sources (mirrors) actually took part in this download. */
     val mirrorsUsed: Int = 0,
+    /** HTTP requests spent on this download, probe included. */
+    val requests: Int = 0,
 )
 
 /** Anything that can persist chunk offsets between runs (Room in the app). */
