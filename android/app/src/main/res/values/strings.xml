@@ -69,4 +69,28 @@
     <string name="channel_done_name">Finished downloads</string>
     <string name="channel_done_description">Tells you when a file is ready to open</string>
     <string name="caption_mirrors">Several links = several sources</string>
+    <string name="section_download">Download</string>
+    <string name="section_schedule">Schedule</string>
+    <string name="section_folders">Folders</string>
+    <string name="section_look">Look</string>
+    <string name="schedule_enabled">Only inside a time window</string>
+    <string name="schedule_from">From</string>
+    <string name="schedule_to">Until</string>
+    <string name="schedule_hint">When the window opens, the queue starts by itself; when it closes, running downloads stop and keep their progress.</string>
+    <string name="schedule_banner">Window %1$s–%2$s · downloads wait for it</string>
+    <string name="folders_sort">Sort by type</string>
+    <string name="folders_edit">Edit folders</string>
+    <string name="folder_video">Video</string>
+    <string name="folder_music">Music</string>
+    <string name="folder_files">Files</string>
+    <string name="folder_video_hint">Movies/%1$s</string>
+    <string name="folder_music_hint">Music/%1$s</string>
+    <string name="folder_files_hint">Download/%1$s</string>
+    <string name="folder_dialog_title">Folder names</string>
+    <string name="action_save">Save</string>
+    <string name="action_share">Share</string>
+    <string name="pause_all">Pause all</string>
+    <string name="resume_all">Resume all</string>
+    <string name="live_speed">%1$s MB/s · %2$d running</string>
+    <string name="cd_share">Share file</string>
 </resources>

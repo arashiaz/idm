@@ -69,4 +69,28 @@
     <string name="channel_done_name">دانلودهای تمام‌شده</string>
     <string name="channel_done_description">وقتی فایلی آماده شد خبر می‌دهد</string>
     <string name="caption_mirrors">چند لینک = چند منبع</string>
+    <string name="section_download">دانلود</string>
+    <string name="section_schedule">زمان‌بندی</string>
+    <string name="section_folders">پوشه‌ها</string>
+    <string name="section_look">ظاهر</string>
+    <string name="schedule_enabled">فقط داخل یک بازهٔ زمانی</string>
+    <string name="schedule_from">از ساعت</string>
+    <string name="schedule_to">تا ساعت</string>
+    <string name="schedule_hint">وقتی بازه باز شود، صف خودش شروع می‌کند؛ وقتی بسته شود، دانلودهای در جریان متوقف می‌شوند و پیشرفتشان می‌ماند.</string>
+    <string name="schedule_banner">بازهٔ %1$s تا %2$s · دانلودها منتظر می‌مانند</string>
+    <string name="folders_sort">فهرست‌بندی بر اساس نوع</string>
+    <string name="folders_edit">ویرایش پوشه‌ها</string>
+    <string name="folder_video">ویدیو</string>
+    <string name="folder_music">موسیقی</string>
+    <string name="folder_files">فایل‌ها</string>
+    <string name="folder_video_hint">Movies/%1$s</string>
+    <string name="folder_music_hint">Music/%1$s</string>
+    <string name="folder_files_hint">Download/%1$s</string>
+    <string name="folder_dialog_title">نام پوشه‌ها</string>
+    <string name="action_save">ذخیره</string>
+    <string name="action_share">اشتراک‌گذاری</string>
+    <string name="pause_all">توقف همه</string>
+    <string name="resume_all">ادامهٔ همه</string>
+    <string name="live_speed">%1$s MB/s · %2$d فعال</string>
+    <string name="cd_share">اشتراک‌گذاری فایل</string>
 </resources>

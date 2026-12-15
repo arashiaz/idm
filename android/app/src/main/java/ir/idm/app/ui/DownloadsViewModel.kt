@@ -66,6 +66,39 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { settingsStore.setMaxConcurrentDownloads(value) }
     }
 
+    fun setSchedule(schedule: ir.idm.app.data.Schedule) {
+        viewModelScope.launch { settingsStore.setSchedule(schedule) }
+    }
+
+    fun setSortByType(value: Boolean) {
+        viewModelScope.launch { settingsStore.setSortByType(value) }
+    }
+
+    fun setFolders(video: String, music: String, files: String) {
+        viewModelScope.launch { settingsStore.setFolders(video, music, files) }
+    }
+
+    /** Hand the finished file to any other app (Telegram, a player, a file manager). */
+    fun share(download: DownloadEntity) {
+        val uri = download.uri?.let { Uri.parse(it) } ?: return
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = download.mimeType ?: "*/*"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(send, null)
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        getApplication<Application>().startActivity(chooser)
+    }
+
+    fun pauseAll() {
+        DownloadService.pauseAll(getApplication())
+    }
+
+    fun resumeAll() {
+        DownloadService.resumeAll(getApplication())
+    }
+
     fun enqueue(rawUrl: String) {
         // Several links in the box mean "the same file, more than one host".
         val urls = UrlExtractor.allUrls(rawUrl)

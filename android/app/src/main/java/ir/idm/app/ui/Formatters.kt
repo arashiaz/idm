@@ -24,6 +24,12 @@ internal fun formatDuration(millis: Long): String {
     }
 }
 
+/** `02:30` from minutes since midnight. */
+internal fun formatMinute(minute: Int): String {
+    val safe = ((minute % 1440) + 1440) % 1440
+    return "%02d:%02d".format(safe / 60, safe % 60)
+}
+
 internal fun formatMegabytes(bytes: Long): String = "%.1f MB".format(bytes / 1e6)
 
 /** `APK`, `MKV`, … for the little badge on a card. Empty for names without a suffix. */

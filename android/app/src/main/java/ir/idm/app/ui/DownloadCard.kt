@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -62,6 +63,7 @@ fun DownloadCard(
     onResume: () -> Unit,
     onCancel: () -> Unit,
     onRemove: () -> Unit,
+    onShare: () -> Unit,
 ) {
     val total = download.totalBytes
     val running = download.state == DownloadState.RUNNING.name
@@ -226,6 +228,11 @@ fun DownloadCard(
                     completed -> {
                         FilledTonalButton(onClick = onOpen, enabled = download.uri != null) {
                             Text(stringResource(R.string.action_open))
+                        }
+                        if (download.uri != null) {
+                            IconButton(onClick = onShare) {
+                                Icon(Icons.Default.Share, stringResource(R.string.cd_share))
+                            }
                         }
                         IconButton(onClick = onRemove) {
                             Icon(Icons.Default.Delete, stringResource(R.string.cd_delete))

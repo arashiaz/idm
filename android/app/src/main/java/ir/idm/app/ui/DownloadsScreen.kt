@@ -128,7 +128,25 @@ fun DownloadsScreen(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             TopAppBar(
-                title = { Text("IDM", style = MaterialTheme.typography.titleLarge) },
+                title = {
+                    Column {
+                        Text("IDM", style = MaterialTheme.typography.titleLarge)
+                        val runningNow = downloads.filter { it.state == DownloadState.RUNNING.name }
+                        if (runningNow.isNotEmpty()) {
+                            Text(
+                                text = ltr(
+                                    stringResource(
+                                        R.string.live_speed,
+                                        "%.2f".format(runningNow.sumOf { it.liveBps } / 1e6),
+                                        runningNow.size,
+                                    ),
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                },
                 actions = {
                     IconButton(onClick = { showLog = true }) {
                         Icon(Icons.Default.List, contentDescription = stringResource(R.string.cd_log))
@@ -185,6 +203,41 @@ fun DownloadsScreen(
                 )
             }
 
+            if (settings.schedule.enabled) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.schedule_banner,
+                            formatMinute(settings.schedule.startMinute),
+                            formatMinute(settings.schedule.endMinute),
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+
+            if (tab == TAB_RUNNING && active.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = viewModel::pauseAll) {
+                        Text(stringResource(R.string.pause_all))
+                    }
+                    TextButton(onClick = viewModel::resumeAll) {
+                        Text(stringResource(R.string.resume_all))
+                    }
+                }
+            }
+
             if (tab == TAB_DONE && completed.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -213,6 +266,7 @@ fun DownloadsScreen(
                             onResume = { viewModel.resume(download) },
                             onCancel = { viewModel.cancel(download.id) },
                             onRemove = { viewModel.remove(download.id) },
+                            onShare = { viewModel.share(download) },
                         )
                     }
                 }
@@ -238,6 +292,9 @@ fun DownloadsScreen(
             onSpeedLimit = viewModel::setSpeedLimitKBps,
             onParallelDownloads = viewModel::setMaxConcurrentDownloads,
             onNotify = viewModel::setNotifyOnFinish,
+            onSchedule = viewModel::setSchedule,
+            onSortByType = viewModel::setSortByType,
+            onFolders = viewModel::setFolders,
             theme = themeMode,
             onTheme = { mode ->
                 UiPrefs.setTheme(context, mode)

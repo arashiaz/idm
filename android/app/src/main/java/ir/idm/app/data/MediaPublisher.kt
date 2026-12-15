@@ -22,26 +22,42 @@ import java.io.IOException
  */
 object MediaPublisher {
 
-    fun publish(context: Context, source: File, displayName: String, mimeType: String): Uri? =
+    fun publish(
+        context: Context,
+        source: File,
+        displayName: String,
+        mimeType: String,
+        relativeFolder: String = "Download",
+        category: MediaCategory = MediaCategory.FILES,
+    ): Uri? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            publishToMediaStore(context, source, displayName, mimeType)
+            publishToMediaStore(context, source, displayName, mimeType, relativeFolder, category)
         } else {
-            publishToAppExternal(context, source, displayName)
+            publishToAppExternal(context, source, displayName, relativeFolder)
         }
+
+    /** Video goes to the video collection, music to audio, everything else to Downloads. */
+    private fun collectionFor(category: MediaCategory): Uri = when (category) {
+        MediaCategory.VIDEO -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        MediaCategory.MUSIC -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        MediaCategory.FILES -> MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    }
 
     private fun publishToMediaStore(
         context: Context,
         source: File,
         displayName: String,
         mimeType: String,
+        relativeFolder: String,
+        category: MediaCategory,
     ): Uri? {
         val resolver = context.contentResolver
-        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val collection = collectionFor(category)
         val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, displayName)
-            put(MediaStore.Downloads.MIME_TYPE, mimeType)
-            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-            put(MediaStore.Downloads.IS_PENDING, 1)
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relativeFolder)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri = resolver.insert(collection, values) ?: return null
         return try {
@@ -49,7 +65,7 @@ object MediaPublisher {
                 source.inputStream().use { input -> input.copyTo(output, DEFAULT_BUFFER_SIZE) }
             } ?: throw IOException("cannot open $uri for writing")
 
-            val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+            val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
             resolver.update(uri, done, null, null)
             source.delete()
             uri
@@ -59,9 +75,15 @@ object MediaPublisher {
         }
     }
 
-    private fun publishToAppExternal(context: Context, source: File, displayName: String): Uri? {
-        val directory = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return null
-        directory.mkdirs()
+    private fun publishToAppExternal(
+        context: Context,
+        source: File,
+        displayName: String,
+        relativeFolder: String,
+    ): Uri? {
+        val root = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return null
+        // Pre-Q has no MediaStore relative paths: mirror the folder structure under our dir.
+        val directory = File(root, relativeFolder).apply { mkdirs() }
         val target = File(directory, displayName)
         return try {
             source.copyTo(target, overwrite = true)

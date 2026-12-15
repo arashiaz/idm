@@ -153,6 +153,22 @@ class DownloadRepository(
         return parked.size
     }
 
+    /** "Pause all": the queue is parked too, so nothing starts behind the user's back. */
+    suspend fun pauseQueued(): Int {
+        val queued = dao.byState(DownloadState.QUEUED.name)
+        queued.forEach { markFinished(it.id, DownloadState.PAUSED, it.downloadedBytes) }
+        return queued.size
+    }
+
+    /** "Resume all": everything that is parked goes back in the queue. */
+    suspend fun requeueAllParked(): Int {
+        val parked = dao.byStates(
+            listOf(DownloadState.PAUSED.name, DownloadState.CANCELLED.name, DownloadState.FAILED.name),
+        )
+        parked.forEach { markQueued(it.id) }
+        return parked.size
+    }
+
     /** Clears the list of everything that is already over; published files stay where they are. */
     suspend fun removeFinished(): Int {
         val terminal = dao.byStates(

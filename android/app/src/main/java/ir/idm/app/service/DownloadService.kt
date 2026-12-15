@@ -1,5 +1,6 @@
 package ir.idm.app.service
 
+import android.app.AlarmManager
 import android.app.NotificationManager
 import android.net.ConnectivityManager
 import android.net.Network
@@ -16,6 +17,10 @@ import ir.idm.app.IdmApp
 import ir.idm.app.R
 import ir.idm.app.data.AppEngineLog
 import ir.idm.app.data.DebugLog
+import ir.idm.app.data.DownloadSettings
+import ir.idm.app.data.Folders
+import ir.idm.app.data.MediaCategory
+import ir.idm.app.data.Schedule
 import ir.idm.app.data.MediaPublisher
 import ir.idm.app.engine.DownloadCancelledException
 import ir.idm.app.engine.DownloadEngine
@@ -31,6 +36,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Calendar
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -101,6 +107,23 @@ class DownloadService : Service() {
             }
             ACTION_PAUSE -> pause(intent.getLongExtra(EXTRA_ID, -1L))
             ACTION_CANCEL -> cancel(intent.getLongExtra(EXTRA_ID, -1L))
+            ACTION_PAUSE_ALL -> scope.launch {
+                val running = synchronized(lock) { engines.keys.toList() }
+                running.forEach { pause(it) }
+                val parked = repository.pauseQueued()
+                DebugLog.add("service", "pause all: ${running.size} running, $parked queued parked")
+                if (synchronized(lock) { jobs.isEmpty() }) stopIfIdle()
+            }
+            ACTION_RESUME_ALL -> scope.launch {
+                val resumed = repository.requeueAllParked()
+                DebugLog.add("service", "resume all: $resumed")
+                pump()
+                if (synchronized(lock) { jobs.isEmpty() }) stopIfIdle()
+            }
+            ACTION_SCHEDULE_CHECK -> {
+                DebugLog.add("service", "schedule tick")
+                pump()
+            }
             else -> stopIfIdle()
         }
         return START_NOT_STICKY
@@ -110,7 +133,19 @@ class DownloadService : Service() {
     /** Starts as many queued downloads as the concurrency setting allows. */
     private fun pump() {
         scope.launch {
-            val limit = app.settingsStore.current().maxConcurrentDownloads
+            val settings = app.settingsStore.current()
+            armSchedule(settings.schedule)
+            if (!settings.schedule.isOpen(nowMinute())) {
+                // Outside the window nothing starts, and whatever is running stops where it is.
+                val running = synchronized(lock) { engines.keys.toList() }
+                if (running.isNotEmpty()) {
+                    DebugLog.add("service", "schedule closed: pausing ${running.size} download(s)")
+                    running.forEach { pause(it) }
+                }
+                if (synchronized(lock) { jobs.isEmpty() }) stopIfIdle()
+                return@launch
+            }
+            val limit = settings.maxConcurrentDownloads
             val queued = repository.queued().map { it.id }
             val running = synchronized(lock) { jobs.keys.toSet() }
             val toStart = QueuePolicy.nextToStart(queued, running.size, limit).filterNot { it in running }
@@ -127,6 +162,61 @@ class DownloadService : Service() {
             jobs[id] = job
         }
         job.start()
+    }
+
+    private fun nowMinute(): Int {
+        val now = Calendar.getInstance()
+        return now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+    }
+
+    /**
+     * Wakes the service at the boundaries of the download window. Inexact alarms on purpose:
+     * exact ones need a special permission, and a minute of slop on a four-hour window
+     * costs nothing.
+     */
+    private fun armSchedule(schedule: Schedule) {
+        if (!schedule.enabled) {
+            cancelAlarm(REQ_SCHEDULE_OPEN)
+            cancelAlarm(REQ_SCHEDULE_CLOSE)
+            return
+        }
+        val now = nowMinute()
+        val toOpen = schedule.minutesUntilOpen(now)
+        if (toOpen > 0) {
+            setAlarm(REQ_SCHEDULE_OPEN, toOpen)
+        } else {
+            cancelAlarm(REQ_SCHEDULE_OPEN)
+            val toClose = ((schedule.endMinute - now) + 1440) % 1440
+            if (toClose > 0) setAlarm(REQ_SCHEDULE_CLOSE, toClose)
+        }
+    }
+
+    private fun setAlarm(requestCode: Int, inMinutes: Int) {
+        val manager = getSystemService(AlarmManager::class.java) ?: return
+        val intent = Intent(this, DownloadService::class.java).apply { action = ACTION_SCHEDULE_CHECK }
+        val pending = PendingIntent.getService(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        manager.set(
+            AlarmManager.RTC_WAKEUP,
+            System.currentTimeMillis() + inMinutes * 60_000L + 5_000L,
+            pending,
+        )
+    }
+
+    private fun cancelAlarm(requestCode: Int) {
+        val manager = getSystemService(AlarmManager::class.java) ?: return
+        val intent = Intent(this, DownloadService::class.java).apply { action = ACTION_SCHEDULE_CHECK }
+        val pending = PendingIntent.getService(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        manager.cancel(pending)
     }
 
     private fun recheckNetwork() {
@@ -254,7 +344,10 @@ class DownloadService : Service() {
 
     /** Writes the finished file where other apps can open it, and records that it happened. */
     private suspend fun publishAndFinish(id: Long, fileName: String, mimeType: String, result: DownloadResult) {
-        val published = MediaPublisher.publish(this, File(result.file), fileName, mimeType)
+        val settings: DownloadSettings = app.settingsStore.current()
+        val category: MediaCategory = Folders.categoryOf(mimeType, fileName)
+        val folder = Folders.relativeFolderFor(category, settings)
+        val published = MediaPublisher.publish(this, File(result.file), fileName, mimeType, folder, category)
         repository.markFinished(
             id = id,
             state = result.state,
@@ -267,7 +360,7 @@ class DownloadService : Service() {
             mirrorsUsed = result.mirrorsUsed,
             requests = result.requests,
         )
-        if (published != null && app.settingsStore.current().notifyOnFinish) {
+        if (published != null && settings.notifyOnFinish) {
             getSystemService(android.app.NotificationManager::class.java)?.notify(
                 Notifications.doneId(id),
                 Notifications.finished(this, fileName, published, mimeType, id, alert = true),
@@ -423,6 +516,12 @@ class DownloadService : Service() {
         const val ACTION_CANCEL = "ir.idm.app.CANCEL"
         const val ACTION_PAUSE = "ir.idm.app.PAUSE"
         const val ACTION_RESUME = "ir.idm.app.RESUME"
+        const val ACTION_PAUSE_ALL = "ir.idm.app.PAUSE_ALL"
+        const val ACTION_RESUME_ALL = "ir.idm.app.RESUME_ALL"
+        const val ACTION_SCHEDULE_CHECK = "ir.idm.app.SCHEDULE_CHECK"
+
+        private const val REQ_SCHEDULE_OPEN = 71
+        private const val REQ_SCHEDULE_CLOSE = 72
         const val EXTRA_ID = "downloadId"
         const val EXTRA_URL = "url"
 
@@ -442,6 +541,18 @@ class DownloadService : Service() {
                 putExtra(EXTRA_ID, id)
             }
             androidx.core.content.ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun pauseAll(context: Context) {
+            context.startService(
+                Intent(context, DownloadService::class.java).apply { action = ACTION_PAUSE_ALL },
+            )
+        }
+
+        fun resumeAll(context: Context) {
+            context.startService(
+                Intent(context, DownloadService::class.java).apply { action = ACTION_RESUME_ALL },
+            )
         }
 
         fun pause(context: Context, id: Long) {

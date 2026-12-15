@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -27,11 +28,22 @@ data class DownloadSettings(
     val speedLimitKBps: Int = 0,
     /** Announce a finished download (sound, vibration, a tap to open the file). */
     val notifyOnFinish: Boolean = true,
+    /** Only download inside a time window, e.g. when the operator's night data is free. */
+    val schedule: Schedule = Schedule(),
+    /** Sort finished files into Movies/Music/Download sub folders. */
+    val sortByType: Boolean = true,
+    val videoFolder: String = "IDM",
+    val musicFolder: String = "IDM",
+    val filesFolder: String = "IDM",
 ) {
     fun sanitized(): DownloadSettings = copy(
         maxConnections = maxConnections.coerceIn(MIN_CONNECTIONS, MAX_CONNECTIONS),
         speedLimitKBps = speedLimitKBps.coerceIn(0, MAX_SPEED_LIMIT_KBPS),
         maxConcurrentDownloads = maxConcurrentDownloads.coerceIn(MIN_CONCURRENT, MAX_CONCURRENT),
+        schedule = schedule.sanitized(),
+        videoFolder = videoFolder.cleanFolderName(),
+        musicFolder = musicFolder.cleanFolderName(),
+        filesFolder = filesFolder.cleanFolderName(),
     )
 
     val speedLimitBytesPerSecond: Long
@@ -63,6 +75,13 @@ class SettingsStore(private val context: Context) {
         val SPEED_LIMIT_KBPS = intPreferencesKey("speed_limit_kbps")
         val MAX_CONCURRENT = intPreferencesKey("max_concurrent_downloads")
         val NOTIFY_ON_FINISH = booleanPreferencesKey("notify_on_finish")
+        val SCHEDULE_ENABLED = booleanPreferencesKey("schedule_enabled")
+        val SCHEDULE_START = intPreferencesKey("schedule_start_minute")
+        val SCHEDULE_END = intPreferencesKey("schedule_end_minute")
+        val SORT_BY_TYPE = booleanPreferencesKey("sort_by_type")
+        val VIDEO_FOLDER = stringPreferencesKey("video_folder")
+        val MUSIC_FOLDER = stringPreferencesKey("music_folder")
+        val FILES_FOLDER = stringPreferencesKey("files_folder")
     }
 
     val settings: Flow<DownloadSettings> = context.settingsDataStore.data.map { prefs ->
@@ -72,6 +91,15 @@ class SettingsStore(private val context: Context) {
             speedLimitKBps = prefs[Keys.SPEED_LIMIT_KBPS] ?: 0,
             maxConcurrentDownloads = prefs[Keys.MAX_CONCURRENT] ?: DownloadSettings.DEFAULT_MAX_CONCURRENT,
             notifyOnFinish = prefs[Keys.NOTIFY_ON_FINISH] ?: true,
+            schedule = Schedule(
+                enabled = prefs[Keys.SCHEDULE_ENABLED] ?: false,
+                startMinute = prefs[Keys.SCHEDULE_START] ?: Schedule().startMinute,
+                endMinute = prefs[Keys.SCHEDULE_END] ?: Schedule().endMinute,
+            ),
+            sortByType = prefs[Keys.SORT_BY_TYPE] ?: true,
+            videoFolder = prefs[Keys.VIDEO_FOLDER] ?: "IDM",
+            musicFolder = prefs[Keys.MUSIC_FOLDER] ?: "IDM",
+            filesFolder = prefs[Keys.FILES_FOLDER] ?: "IDM",
         ).sanitized()
     }
 
@@ -87,6 +115,26 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setMaxConcurrentDownloads(value: Int) {
         context.settingsDataStore.edit { it[Keys.MAX_CONCURRENT] = value }
+    }
+
+    suspend fun setSchedule(schedule: Schedule) {
+        context.settingsDataStore.edit {
+            it[Keys.SCHEDULE_ENABLED] = schedule.enabled
+            it[Keys.SCHEDULE_START] = schedule.startMinute
+            it[Keys.SCHEDULE_END] = schedule.endMinute
+        }
+    }
+
+    suspend fun setSortByType(value: Boolean) {
+        context.settingsDataStore.edit { it[Keys.SORT_BY_TYPE] = value }
+    }
+
+    suspend fun setFolders(video: String, music: String, files: String) {
+        context.settingsDataStore.edit {
+            it[Keys.VIDEO_FOLDER] = video.cleanFolderName()
+            it[Keys.MUSIC_FOLDER] = music.cleanFolderName()
+            it[Keys.FILES_FOLDER] = files.cleanFolderName()
+        }
     }
 
     suspend fun setNotifyOnFinish(value: Boolean) {
