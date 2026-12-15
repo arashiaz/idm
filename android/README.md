@@ -128,6 +128,14 @@ Range، سروری که به Range دروغ می‌گوید، throttle هر ات
 * `NetworkCallback`: با «فقط Wi-Fi»، رفتن به شبکهٔ حجمی دانلود را پارک می‌کند و بازگشت Wi-Fi
   خودکار به صف برمی‌گرداند.
 
+## ظاهر
+
+- فونت: `res/font/vazirmatn_*` (مجوز در `assets/licenses/OFL-Vazirmatn.txt`)، تایپوگرافی در
+  `ui/theme/Type.kt`، پالت و رنگ وضعیت (success) در `ui/theme/Theme.kt`.
+- صفحه: `DownloadsScreen` (لینک + چیپ‌ها + لیست + حالت خالی)، کارت در `DownloadCard.kt`،
+  تنظیمات در `SettingsSheet.kt` (شیت پایین‌کش)، گزارش در `DiagnosticsDialog.kt`،
+  قالب‌بندها در `Formatters.kt`.
+
 ## زبان
 
 همهٔ متن‌های رابط کاربری در `res/values/strings.xml` (انگلیسی) و `res/values-fa/strings.xml` (فارسی)
