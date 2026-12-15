@@ -93,4 +93,16 @@
     <string name="resume_all">ادامهٔ همه</string>
     <string name="live_speed">%1$s MB/s · %2$d فعال</string>
     <string name="cd_share">اشتراک‌گذاری فایل</string>
+    <string name="detail_state">وضعیت</string>
+    <string name="detail_size">اندازه</string>
+    <string name="detail_speed">سرعت میانگین</string>
+    <string name="detail_time">زمان</string>
+    <string name="detail_parts">تعداد بخش</string>
+    <string name="detail_requests">درخواست‌ها</string>
+    <string name="detail_sources">منابع</string>
+    <string name="detail_live">تا اینجا دانلود شده: %1$s</string>
+    <string name="action_copy_link">کپی لینک</string>
+    <string name="clipboard_hint">یک لینک در کلیپ‌بورد منتظر است</string>
+    <string name="clipboard_download">همان را دانلود کن</string>
+    <string name="cd_details">جزئیات</string>
 </resources>

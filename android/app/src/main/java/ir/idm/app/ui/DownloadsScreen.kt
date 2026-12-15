@@ -42,18 +42,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -98,6 +104,10 @@ fun DownloadsScreen(
     var tab by rememberSaveable { mutableStateOf(TAB_RUNNING) }
     var showLog by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var detailsFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    // A link copied in the browser is one tap from downloading, like ADM does it.
+    var clipboardUrl by remember { mutableStateOf<String?>(null) }
+    var dismissedSuggestion by rememberSaveable { mutableStateOf<String?>(null) }
 
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -106,6 +116,21 @@ fun DownloadsScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val enqueuedMessage = stringResource(R.string.enqueued)
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentDownloads by rememberUpdatedState(downloads)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val candidate = UrlExtractor.firstUrl(clipboard.getText()?.text)
+                clipboardUrl = candidate?.takeIf { url ->
+                    currentDownloads.none { it.url == url }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // A link shared from the browser starts downloading without any typing.
     LaunchedEffect(initialUrl) {
@@ -181,6 +206,44 @@ fun DownloadsScreen(
                     }
                 },
             )
+
+            val suggestion = clipboardUrl?.takeIf { it != dismissedSuggestion }
+            if (suggestion != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    ),
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Text(
+                            stringResource(R.string.clipboard_hint),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        Text(
+                            text = ltr(suggestion),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                            TextButton(
+                                onClick = {
+                                    viewModel.enqueue(suggestion)
+                                    clipboardUrl = null
+                                    tab = TAB_RUNNING
+                                },
+                            ) { Text(stringResource(R.string.clipboard_download)) }
+                            TextButton(onClick = { dismissedSuggestion = suggestion }) {
+                                Text(stringResource(R.string.action_close))
+                            }
+                        }
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -267,6 +330,7 @@ fun DownloadsScreen(
                             onCancel = { viewModel.cancel(download.id) },
                             onRemove = { viewModel.remove(download.id) },
                             onShare = { viewModel.share(download) },
+                            onDetails = { detailsFor = download.id },
                         )
                     }
                 }
@@ -276,6 +340,16 @@ fun DownloadsScreen(
 
     if (showLog) {
         DiagnosticsDialog(lines = logLines, onDismiss = { showLog = false })
+    }
+
+    detailsFor?.let { id ->
+        downloads.firstOrNull { it.id == id }?.let { download ->
+            DownloadDetails(
+                download = download,
+                segments = chunksByDownload[id].orEmpty(),
+                onDismiss = { detailsFor = null },
+            )
+        }
     }
 
     if (showSettings) {

@@ -1,6 +1,7 @@
 package ir.idm.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +65,7 @@ fun DownloadCard(
     onCancel: () -> Unit,
     onRemove: () -> Unit,
     onShare: () -> Unit,
+    onDetails: () -> Unit,
 ) {
     val total = download.totalBytes
     val running = download.state == DownloadState.RUNNING.name
@@ -131,7 +133,12 @@ fun DownloadCard(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onDetails)
+                .padding(14.dp),
+        ) {
             Row(verticalAlignment = Alignment.Top) {
                 FileBadge(extensionOf(download.fileName), palette.first, palette.second)
                 Spacer(Modifier.width(12.dp))
