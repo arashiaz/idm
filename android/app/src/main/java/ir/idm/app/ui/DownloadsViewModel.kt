@@ -58,6 +58,10 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { settingsStore.setSpeedLimitKBps(value) }
     }
 
+    fun setNotifyOnFinish(value: Boolean) {
+        viewModelScope.launch { settingsStore.setNotifyOnFinish(value) }
+    }
+
     fun setMaxConcurrentDownloads(value: Int) {
         viewModelScope.launch { settingsStore.setMaxConcurrentDownloads(value) }
     }

@@ -13,7 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
-import ir.idm.app.data.LocaleStore
+import ir.idm.app.data.UiPrefs
 import ir.idm.app.data.UrlExtractor
 import ir.idm.app.ui.theme.IdmTheme
 
@@ -26,7 +26,7 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(LocaleStore.wrap(newBase))
+        super.attachBaseContext(UiPrefs.wrap(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         sharedUrl = urlFrom(intent)
         maybeAskForNotifications()
         setContent {
-            IdmTheme {
+            IdmTheme(themeMode = UiPrefs.theme(this)) {
                 DownloadsScreen(
                     initialUrl = sharedUrl,
                     onUrlConsumed = { sharedUrl = null },

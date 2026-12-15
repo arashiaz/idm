@@ -7,6 +7,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import ir.idm.app.data.UiPrefs
 import androidx.compose.ui.graphics.Color
 
 /** Indigo/violet: the app's identity, and readable on a phone in daylight. */
@@ -84,11 +85,17 @@ private val DarkStatus = StatusColors(
 
 val LocalStatusColors = staticCompositionLocalOf { LightStatus }
 
+/** [themeMode] is one of [UiPrefs.THEME_SYSTEM], [UiPrefs.THEME_LIGHT], [UiPrefs.THEME_DARK]. */
 @Composable
 fun IdmTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: String = UiPrefs.THEME_SYSTEM,
     content: @Composable () -> Unit,
 ) {
+    val darkTheme = when (themeMode) {
+        UiPrefs.THEME_DARK -> true
+        UiPrefs.THEME_LIGHT -> false
+        else -> isSystemInDarkTheme()
+    }
     CompositionLocalProvider(LocalStatusColors provides if (darkTheme) DarkStatus else LightStatus) {
         MaterialTheme(
             colorScheme = if (darkTheme) DarkColors else LightColors,

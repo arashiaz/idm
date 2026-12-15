@@ -29,7 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ir.idm.app.R
 import ir.idm.app.data.DownloadSettings
-import ir.idm.app.data.LocaleStore
+import ir.idm.app.data.UiPrefs
 
 /**
  * The knobs live in a sheet, not on the main screen: downloading is the job, tuning is
@@ -41,10 +41,13 @@ fun SettingsSheet(
     settings: DownloadSettings,
     language: String,
     onLanguage: (String) -> Unit,
+    theme: String,
+    onTheme: (String) -> Unit,
     onConnections: (Int) -> Unit,
     onWifiOnly: (Boolean) -> Unit,
     onSpeedLimit: (Int) -> Unit,
     onParallelDownloads: (Int) -> Unit,
+    onNotify: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -130,6 +133,43 @@ fun SettingsSheet(
 
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(
+                    stringResource(R.string.setting_notify),
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(checked = settings.notifyOnFinish, onCheckedChange = onNotify)
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    stringResource(R.string.setting_theme),
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LanguageButton(
+                        label = stringResource(R.string.theme_system),
+                        selected = theme == UiPrefs.THEME_SYSTEM,
+                        tag = UiPrefs.THEME_SYSTEM,
+                        onLanguage = onTheme,
+                    )
+                    LanguageButton(
+                        label = stringResource(R.string.theme_light),
+                        selected = theme == UiPrefs.THEME_LIGHT,
+                        tag = UiPrefs.THEME_LIGHT,
+                        onLanguage = onTheme,
+                    )
+                    LanguageButton(
+                        label = stringResource(R.string.theme_dark),
+                        selected = theme == UiPrefs.THEME_DARK,
+                        tag = UiPrefs.THEME_DARK,
+                        onLanguage = onTheme,
+                    )
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(
                     stringResource(R.string.setting_language),
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f),
@@ -138,11 +178,11 @@ fun SettingsSheet(
                     LanguageButton(
                         label = stringResource(R.string.language_system),
                         selected = language.isEmpty(),
-                        tag = LocaleStore.SYSTEM,
+                        tag = UiPrefs.SYSTEM,
                         onLanguage = onLanguage,
                     )
-                    LanguageButton("English", language == LocaleStore.ENGLISH, LocaleStore.ENGLISH, onLanguage)
-                    LanguageButton("فارسی", language == LocaleStore.PERSIAN, LocaleStore.PERSIAN, onLanguage)
+                    LanguageButton("English", language == UiPrefs.ENGLISH, UiPrefs.ENGLISH, onLanguage)
+                    LanguageButton("فارسی", language == UiPrefs.PERSIAN, UiPrefs.PERSIAN, onLanguage)
                 }
             }
             Spacer(Modifier.height(24.dp))

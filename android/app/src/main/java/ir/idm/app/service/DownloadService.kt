@@ -267,6 +267,12 @@ class DownloadService : Service() {
             mirrorsUsed = result.mirrorsUsed,
             requests = result.requests,
         )
+        if (published != null && app.settingsStore.current().notifyOnFinish) {
+            getSystemService(android.app.NotificationManager::class.java)?.notify(
+                Notifications.doneId(id),
+                Notifications.finished(this, fileName, published, mimeType, id, alert = true),
+            )
+        }
         if (published == null) {
             repository.markFinished(
                 id = id,

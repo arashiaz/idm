@@ -58,7 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.idm.app.R
-import ir.idm.app.data.LocaleStore
+import ir.idm.app.data.UiPrefs
 import ir.idm.app.data.UrlExtractor
 import ir.idm.core.DownloadState
 import kotlinx.coroutines.launch
@@ -101,7 +101,8 @@ fun DownloadsScreen(
 
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
-    val language = remember(context) { LocaleStore.tag(context) }
+    val language = remember(context) { UiPrefs.language(context) }
+    val themeMode = remember(context) { UiPrefs.theme(context) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val enqueuedMessage = stringResource(R.string.enqueued)
@@ -228,7 +229,7 @@ fun DownloadsScreen(
             settings = settings,
             language = language,
             onLanguage = { tag ->
-                LocaleStore.setTag(context, tag)
+                UiPrefs.setLanguage(context, tag)
                 // Recreate so every resource lookup picks up the new locale.
                 (context as? Activity)?.recreate()
             },
@@ -236,6 +237,12 @@ fun DownloadsScreen(
             onWifiOnly = viewModel::setWifiOnly,
             onSpeedLimit = viewModel::setSpeedLimitKBps,
             onParallelDownloads = viewModel::setMaxConcurrentDownloads,
+            onNotify = viewModel::setNotifyOnFinish,
+            theme = themeMode,
+            onTheme = { mode ->
+                UiPrefs.setTheme(context, mode)
+                (context as? Activity)?.recreate()
+            },
             onDismiss = { showSettings = false },
         )
     }
@@ -270,6 +277,12 @@ private fun LinkInput(
                         )
                     }
                 },
+            )
+            Text(
+                stringResource(R.string.caption_mirrors),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
             )
             Spacer(Modifier.height(8.dp))
             Button(

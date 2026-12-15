@@ -17,7 +17,7 @@
     <string name="action_paste">چسباندن</string>
     <string name="action_clear_finished">پاک کردن تمام‌شده‌ها</string>
 
-    <string name="hint_url">https://…  (لینک‌های بیشتر = منبع دوم)</string>
+    <string name="hint_url">لینک فایل را اینجا بچسبان</string>
     <string name="tab_active">فعال %1$d</string>
     <string name="tab_done">تمام‌شده %1$d</string>
     <string name="tab_failed">ناموفق %1$d</string>
@@ -60,4 +60,13 @@
     <string name="cd_pause">توقف</string>
     <string name="cd_cancel">لغو</string>
     <string name="cd_delete">حذف</string>
+    <string name="setting_theme">تم</string>
+    <string name="theme_system">سیستم</string>
+    <string name="theme_light">روشن</string>
+    <string name="theme_dark">تیره</string>
+    <string name="setting_notify">اعلان پایان دانلود</string>
+    <string name="download_completed">دانلود کامل شد</string>
+    <string name="channel_done_name">دانلودهای تمام‌شده</string>
+    <string name="channel_done_description">وقتی فایلی آماده شد خبر می‌دهد</string>
+    <string name="caption_mirrors">چند لینک = چند منبع</string>
 </resources>

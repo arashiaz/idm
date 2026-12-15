@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.core.app.NotificationCompat
 import ir.idm.app.R
 import ir.idm.app.ui.MainActivity
@@ -13,10 +14,59 @@ import ir.idm.core.DownloadProgress
 
 object Notifications {
     const val CHANNEL_ID = "downloads"
+    const val DONE_CHANNEL_ID = "downloads_done"
+    const val DONE_SILENT_CHANNEL_ID = "downloads_done_silent"
     const val SUMMARY_ID = 42
 
     /** One notification per download, so two parallel downloads cannot overwrite each other. */
     fun notificationId(downloadId: Long): Int = 1000 + (downloadId % 100_000).toInt()
+
+    /** Kept in a separate id range so it never collides with the progress notification. */
+    fun doneId(downloadId: Long): Int = 500_000 + (downloadId % 100_000).toInt()
+
+    /**
+     * A finished download deserves its own notification: the ongoing one is cancelled, and
+     * "the file you asked for is ready" is the only news this app has to deliver.
+     */
+    fun finished(
+        context: Context,
+        fileName: String,
+        fileUri: Uri?,
+        mimeType: String?,
+        downloadId: Long,
+        alert: Boolean,
+    ): Notification {
+        val openApp = PendingIntent.getActivity(
+            context,
+            1,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val builder = NotificationCompat.Builder(
+            context,
+            if (alert) DONE_CHANNEL_ID else DONE_SILENT_CHANNEL_ID,
+        )
+            .setContentTitle(context.getString(R.string.download_completed))
+            .setContentText(fileName)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentIntent(openApp)
+            .setAutoCancel(true)
+            .setPriority(if (alert) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_LOW)
+
+        if (fileUri != null) {
+            val open = PendingIntent.getActivity(
+                context,
+                doneId(downloadId),
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(fileUri, mimeType ?: "*/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                },
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.addAction(0, context.getString(R.string.action_open), open)
+        }
+        return builder.build()
+    }
 
     /** The ongoing notification that keeps the foreground service alive. */
     fun summary(context: Context, running: Int): Notification {
@@ -48,6 +98,26 @@ object Notifications {
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
+
+        // Two channels, because "silent" is a channel property, not a per-notification one.
+        val done = NotificationChannel(
+            DONE_CHANNEL_ID,
+            context.getString(R.string.channel_done_name),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = context.getString(R.string.channel_done_description)
+            enableVibration(true)
+        }
+        val doneSilent = NotificationChannel(
+            DONE_SILENT_CHANNEL_ID,
+            context.getString(R.string.channel_done_name),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = context.getString(R.string.channel_done_description)
+            setShowBadge(false)
+        }
+        manager.createNotificationChannel(done)
+        manager.createNotificationChannel(doneSilent)
     }
 
     fun build(

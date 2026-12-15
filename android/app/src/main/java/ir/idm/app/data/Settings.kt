@@ -25,6 +25,8 @@ data class DownloadSettings(
     val maxConcurrentDownloads: Int = DEFAULT_MAX_CONCURRENT,
     /** 0 means "no limit". */
     val speedLimitKBps: Int = 0,
+    /** Announce a finished download (sound, vibration, a tap to open the file). */
+    val notifyOnFinish: Boolean = true,
 ) {
     fun sanitized(): DownloadSettings = copy(
         maxConnections = maxConnections.coerceIn(MIN_CONNECTIONS, MAX_CONNECTIONS),
@@ -60,6 +62,7 @@ class SettingsStore(private val context: Context) {
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         val SPEED_LIMIT_KBPS = intPreferencesKey("speed_limit_kbps")
         val MAX_CONCURRENT = intPreferencesKey("max_concurrent_downloads")
+        val NOTIFY_ON_FINISH = booleanPreferencesKey("notify_on_finish")
     }
 
     val settings: Flow<DownloadSettings> = context.settingsDataStore.data.map { prefs ->
@@ -68,6 +71,7 @@ class SettingsStore(private val context: Context) {
             wifiOnly = prefs[Keys.WIFI_ONLY] ?: false,
             speedLimitKBps = prefs[Keys.SPEED_LIMIT_KBPS] ?: 0,
             maxConcurrentDownloads = prefs[Keys.MAX_CONCURRENT] ?: DownloadSettings.DEFAULT_MAX_CONCURRENT,
+            notifyOnFinish = prefs[Keys.NOTIFY_ON_FINISH] ?: true,
         ).sanitized()
     }
 
@@ -83,6 +87,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setMaxConcurrentDownloads(value: Int) {
         context.settingsDataStore.edit { it[Keys.MAX_CONCURRENT] = value }
+    }
+
+    suspend fun setNotifyOnFinish(value: Boolean) {
+        context.settingsDataStore.edit { it[Keys.NOTIFY_ON_FINISH] = value }
     }
 
     suspend fun setSpeedLimitKBps(value: Int) {
