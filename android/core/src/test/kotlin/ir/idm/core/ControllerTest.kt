@@ -105,9 +105,10 @@ class ControllerTest {
         controller.tick(1_000_000.0, 2_000_000_000L)
         controller.tick(2_000_000.0, 3_000_000_000L)
         controller.tick(4_000_000.0, 4_000_000_000L)
+        // JUnit 5 puts the message second, unlike JUnit 4.
         assertTrue(
-            "expected the width to reach the cap after two generous windows, was ${controller.targetConnections}",
             controller.targetConnections >= 6,
+            "expected the width to reach the cap after two generous windows, was ${controller.targetConnections}",
         )
     }
 }
