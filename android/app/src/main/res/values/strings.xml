@@ -7,4 +7,44 @@
     <string name="download_in_progress">Downloading</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_remove">Remove</string>
+    <string name="action_open">Open</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_close">Close</string>
+    <string name="action_log">Log</string>
+    <string name="action_download">Download</string>
+    <string name="action_paste">Paste</string>
+    <string name="action_clear_finished">Clear finished</string>
+
+    <string name="hint_url">https://…  (more links = mirrors)</string>
+    <string name="tab_active">Active %1$d</string>
+    <string name="tab_done">Done %1$d</string>
+    <string name="tab_failed">Failed %1$d</string>
+
+    <string name="diagnostics_title">Diagnostics (%1$d)</string>
+    <string name="diagnostics_empty">Nothing yet — run a download.</string>
+
+    <string name="setting_connections">Connections</string>
+    <string name="setting_parallel">Parallel downloads</string>
+    <string name="setting_wifi_only">Wi-Fi only</string>
+    <string name="setting_speed_limit">Speed limit</string>
+    <string name="setting_language">Language</string>
+    <string name="language_system">System</string>
+    <string name="speed_off">off</string>
+    <string name="speed_value">%1$d KB/s</string>
+
+    <string name="status_queued">queued</string>
+    <string name="status_running">running</string>
+    <string name="status_paused">paused</string>
+    <string name="status_completed">completed</string>
+    <string name="status_failed">failed</string>
+    <string name="status_cancelled">stopped</string>
+
+    <string name="card_eta">ETA %1$s</string>
+    <string name="card_conns">%1$d conns</string>
+    <string name="card_peak_conns">peak %1$d conns</string>
+    <string name="card_requests">%1$d requests</string>
+    <string name="card_sources">%1$d sources</string>
+    <string name="card_note">note: %1$s</string>
 </resources>

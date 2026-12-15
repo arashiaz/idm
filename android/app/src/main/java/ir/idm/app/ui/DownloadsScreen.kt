@@ -33,12 +33,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.app.Activity
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.draw.clip
+import androidx.annotation.StringRes
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -46,9 +52,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import ir.idm.app.R
 import ir.idm.app.data.ChunkEntity
 import ir.idm.app.data.DownloadEntity
 import ir.idm.app.data.DownloadSettings
+import ir.idm.app.data.LocaleStore
 import ir.idm.app.data.UrlExtractor
 import ir.idm.core.DownloadState
 import kotlinx.coroutines.delay
@@ -73,6 +81,8 @@ fun DownloadsScreen(
     var tab by rememberSaveable { mutableStateOf(0) }
     var showLog by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val language = remember(context) { LocaleStore.tag(context) }
 
     // A link shared from the browser starts downloading without any typing.
     LaunchedEffect(initialUrl) {
@@ -104,7 +114,7 @@ fun DownloadsScreen(
             TopAppBar(
                 title = { Text("IDM") },
                 actions = {
-                    TextButton(onClick = { showLog = true }) { Text("Log") }
+                    TextButton(onClick = { showLog = true }) { Text(stringResource(R.string.action_log)) }
                 },
             )
         },
@@ -114,7 +124,7 @@ fun DownloadsScreen(
                 OutlinedTextField(
                     value = urlField,
                     onValueChange = { urlField = it },
-                    label = { Text("https://...  (more links = mirrors)") },
+                    label = { Text(stringResource(R.string.hint_url)) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
@@ -125,14 +135,14 @@ fun DownloadsScreen(
                         }
                     },
                     modifier = Modifier.padding(start = 4.dp),
-                ) { Text("Paste") }
+                ) { Text(stringResource(R.string.action_paste)) }
                 Button(
                     onClick = {
                         viewModel.enqueue(url)
                         tab = 0
                     },
                     modifier = Modifier.padding(start = 4.dp),
-                ) { Text("Download") }
+                ) { Text(stringResource(R.string.action_download)) }
             }
 
             SettingsPanel(
@@ -141,16 +151,22 @@ fun DownloadsScreen(
                 onWifiOnly = viewModel::setWifiOnly,
                 onSpeedLimit = viewModel::setSpeedLimitKBps,
                 onParallelDownloads = viewModel::setMaxConcurrentDownloads,
+                language = language,
+                onLanguage = { tag ->
+                    LocaleStore.setTag(context, tag)
+                    // Recreate so every resource lookup picks up the new locale.
+                    (context as? Activity)?.recreate()
+                },
             )
 
             TabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 12.dp)) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Active ${active.size}") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Done ${completed.size}") })
-                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Failed ${broken.size}") })
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.tab_active, active.size)) })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.tab_done, completed.size)) })
+                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text(stringResource(R.string.tab_failed, broken.size)) })
             }
             if (tab == 1 && completed.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                    TextButton(onClick = viewModel::removeFinished) { Text("Clear finished") }
+                    TextButton(onClick = viewModel::removeFinished) { Text(stringResource(R.string.action_clear_finished)) }
                 }
             }
 
@@ -182,12 +198,14 @@ fun DownloadsScreen(
 @Composable
 private fun DiagnosticsDialog(lines: List<String>, onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val language = remember(context) { LocaleStore.tag(context) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Diagnostics (${lines.size})") },
+        title = { Text(stringResource(R.string.diagnostics_title, lines.size)) },
         text = {
             if (lines.isEmpty()) {
-                Text("Nothing yet - run a download.")
+                Text(stringResource(R.string.diagnostics_empty))
             } else {
                 LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                     items(lines.size) { index ->
@@ -206,10 +224,10 @@ private fun DiagnosticsDialog(lines: List<String>, onDismiss: () -> Unit) {
                     clipboard.setText(AnnotatedString(lines.joinToString("\n")))
                     onDismiss()
                 },
-            ) { Text("Copy") }
+            ) { Text(stringResource(R.string.action_copy)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
         },
     )
 }
@@ -247,11 +265,23 @@ private fun DownloadCard(
     }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
+            val statusText = stringResource(statusRes(download.state))
+            val etaLabel = stringResource(R.string.card_eta, formatDuration(etaMillis ?: 0L))
+            val conns = if (running) download.connections else download.peakConnections
+            val connsLabel = stringResource(
+                if (running) R.string.card_conns else R.string.card_peak_conns,
+                conns,
+            )
+            val requestsLabel = stringResource(R.string.card_requests, download.requests)
+            val sourcesLabel = stringResource(R.string.card_sources, download.mirrorsUsed + 1)
+            val note = download.fallbackReason
+            val noteLabel = stringResource(R.string.card_note, note.orEmpty())
+
             Text(download.fileName, style = MaterialTheme.typography.titleMedium)
             Text(
                 ltr(
                     buildString {
-                        append(download.state.lowercase())
+                        append(statusText)
                         append("  ")
                         append("%.1f MB".format(download.downloadedBytes / 1e6))
                         if (total != null) append(" / %.1f MB".format(total / 1e6))
@@ -260,43 +290,25 @@ private fun DownloadCard(
                 style = MaterialTheme.typography.bodySmall,
             )
             if (elapsedMillis > 0 || speedBps > 0) {
-                Text(
-                    ltr(
-                        buildString {
-                            if (elapsedMillis > 0) {
-                                append("\u23F1 ")
-                                append(formatDuration(elapsedMillis))
-                            }
-                            if (speedBps > 0) {
-                                if (isNotEmpty()) append("  ·  ")
-                                append("%.2f MB/s".format(speedBps / 1e6))
-                            }
-                            if (etaMillis != null && etaMillis > 0) {
-                                if (isNotEmpty()) append("  ·  ")
-                                append("ETA ")
-                                append(formatDuration(etaMillis))
-                            }
-                            val conns = if (running) download.connections else download.peakConnections
-                            if (conns > 0) {
-                                if (isNotEmpty()) append("  ·  ")
-                                append(if (running) "$conns conns" else "peak $conns conns")
-                            }
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                val parts = buildList {
+                    if (elapsedMillis > 0) add("\u23F1 " + formatDuration(elapsedMillis))
+                    if (speedBps > 0) add("%.2f MB/s".format(speedBps / 1e6))
+                    if (etaMillis != null && etaMillis > 0) add(etaLabel)
+                    if (conns > 0) add(connsLabel)
+                }
+                Text(ltr(parts.joinToString("  ·  ")), style = MaterialTheme.typography.bodySmall)
             }
             download.sha256?.let { hash ->
                 Text(ltr("sha256 " + hash.take(16) + "…  ✓"), style = MaterialTheme.typography.bodySmall)
             }
             if (download.requests > 0) {
-                Text(ltr("${download.requests} requests"), style = MaterialTheme.typography.bodySmall)
+                Text(ltr(requestsLabel), style = MaterialTheme.typography.bodySmall)
             }
             if (download.mirrorsUsed > 0) {
-                Text(ltr("${download.mirrorsUsed + 1} sources"), style = MaterialTheme.typography.bodySmall)
+                Text(ltr(sourcesLabel), style = MaterialTheme.typography.bodySmall)
             }
-            download.fallbackReason?.let {
-                Text(ltr("note: $it"), style = MaterialTheme.typography.bodySmall)
+            if (note != null) {
+                Text(ltr(noteLabel), style = MaterialTheme.typography.bodySmall)
             }
             if (segments.size > 1) {
                 // One bar per live chunk: this is the parallel split made visible.
@@ -315,21 +327,21 @@ private fun DownloadCard(
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                 when (download.state) {
                     DownloadState.RUNNING.name -> {
-                        TextButton(onClick = onPause) { Text("Pause") }
-                        TextButton(onClick = onCancel) { Text("Cancel") }
+                        TextButton(onClick = onPause) { Text(stringResource(R.string.action_pause)) }
+                        TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
                     }
                     DownloadState.QUEUED.name -> {
-                        TextButton(onClick = onCancel) { Text("Cancel") }
+                        TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
                     }
                     DownloadState.PAUSED.name -> {
-                        TextButton(onClick = onResume) { Text("Resume") }
-                        TextButton(onClick = onRemove) { Text("Remove") }
+                        TextButton(onClick = onResume) { Text(stringResource(R.string.action_resume)) }
+                        TextButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
                     }
                     else -> {
                         if (download.uri != null && download.state == DownloadState.COMPLETED.name) {
-                            TextButton(onClick = onOpen) { Text("Open") }
+                            TextButton(onClick = onOpen) { Text(stringResource(R.string.action_open)) }
                         }
-                        TextButton(onClick = onRemove) { Text("Remove") }
+                        TextButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
                     }
                 }
             }
@@ -404,12 +416,14 @@ private fun SettingsPanel(
     onWifiOnly: (Boolean) -> Unit,
     onSpeedLimit: (Int) -> Unit,
     onParallelDownloads: (Int) -> Unit,
+    language: String,
+    onLanguage: (String) -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Connections",
+                    stringResource(R.string.setting_connections),
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -427,7 +441,7 @@ private fun SettingsPanel(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Parallel downloads",
+                    stringResource(R.string.setting_parallel),
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -449,7 +463,7 @@ private fun SettingsPanel(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Wi-Fi only",
+                    stringResource(R.string.setting_wifi_only),
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -457,7 +471,7 @@ private fun SettingsPanel(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Speed limit",
+                    stringResource(R.string.setting_speed_limit),
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -468,7 +482,11 @@ private fun SettingsPanel(
                 ) { Text("−") }
                 Text(
                     ltr(
-                        if (settings.speedLimitKBps == 0) "off" else "${settings.speedLimitKBps} KB/s",
+                        if (settings.speedLimitKBps == 0) {
+                            stringResource(R.string.speed_off)
+                        } else {
+                            stringResource(R.string.speed_value, settings.speedLimitKBps)
+                        },
                     ),
                 )
                 TextButton(
@@ -480,6 +498,35 @@ private fun SettingsPanel(
                     },
                 ) { Text("+") }
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.setting_language),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                LanguageButton(stringResource(R.string.language_system), language.isEmpty(), LocaleStore.SYSTEM, onLanguage)
+                LanguageButton("English", language == LocaleStore.ENGLISH, LocaleStore.ENGLISH, onLanguage)
+                LanguageButton("فارسی", language == LocaleStore.PERSIAN, LocaleStore.PERSIAN, onLanguage)
+            }
         }
     }
+}
+
+/** One chip of the language switch: bold when it is the current choice. */
+@Composable
+private fun LanguageButton(label: String, selected: Boolean, tag: String, onLanguage: (String) -> Unit) {
+    TextButton(onClick = { if (!selected) onLanguage(tag) }) {
+        Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+    }
+}
+
+/** The word a user sees for a state, in their language. */
+@StringRes
+private fun statusRes(state: String): Int = when (state) {
+    DownloadState.QUEUED.name -> R.string.status_queued
+    DownloadState.RUNNING.name -> R.string.status_running
+    DownloadState.PAUSED.name -> R.string.status_paused
+    DownloadState.COMPLETED.name -> R.string.status_completed
+    DownloadState.FAILED.name -> R.string.status_failed
+    else -> R.string.status_cancelled
 }

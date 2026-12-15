@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">IDM</string>
+    <string name="notification_channel_name">دانلودها</string>
+    <string name="notification_channel_description">پیشرفت دانلودهای در جریان</string>
+    <string name="download_starting">آماده‌سازی دانلود…</string>
+    <string name="download_in_progress">در حال دانلود</string>
+    <string name="action_cancel">لغو</string>
+    <string name="action_pause">توقف</string>
+    <string name="action_resume">ادامه</string>
+    <string name="action_remove">حذف</string>
+    <string name="action_open">باز کردن</string>
+    <string name="action_copy">کپی</string>
+    <string name="action_close">بستن</string>
+    <string name="action_log">گزارش</string>
+    <string name="action_download">دانلود</string>
+    <string name="action_paste">چسباندن</string>
+    <string name="action_clear_finished">پاک کردن تمام‌شده‌ها</string>
+
+    <string name="hint_url">https://…  (لینک‌های بیشتر = منبع دوم)</string>
+    <string name="tab_active">فعال %1$d</string>
+    <string name="tab_done">تمام‌شده %1$d</string>
+    <string name="tab_failed">ناموفق %1$d</string>
+
+    <string name="diagnostics_title">گزارش رویدادها (%1$d)</string>
+    <string name="diagnostics_empty">هنوز چیزی نیست — یک دانلود شروع کن.</string>
+
+    <string name="setting_connections">تعداد اتصال</string>
+    <string name="setting_parallel">دانلود هم‌زمان</string>
+    <string name="setting_wifi_only">فقط وای‌فای</string>
+    <string name="setting_speed_limit">محدودیت سرعت</string>
+    <string name="setting_language">زبان</string>
+    <string name="language_system">سیستم</string>
+    <string name="speed_off">خاموش</string>
+    <string name="speed_value">%1$d کیلوبایت/ث</string>
+
+    <string name="status_queued">در صف</string>
+    <string name="status_running">در حال دانلود</string>
+    <string name="status_paused">متوقف</string>
+    <string name="status_completed">کامل شد</string>
+    <string name="status_failed">ناموفق</string>
+    <string name="status_cancelled">متوقف شد</string>
+
+    <string name="card_eta">باقی‌مانده %1$s</string>
+    <string name="card_conns">%1$d اتصال</string>
+    <string name="card_peak_conns">اوج %1$d اتصال</string>
+    <string name="card_requests">%1$d درخواست</string>
+    <string name="card_sources">%1$d منبع</string>
+    <string name="card_note">یادداشت: %1$s</string>
+</resources>
