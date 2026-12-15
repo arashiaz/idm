@@ -14,6 +14,8 @@ import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import ir.idm.app.IdmApp
 import ir.idm.app.R
+import ir.idm.app.data.AppEngineLog
+import ir.idm.app.data.DebugLog
 import ir.idm.app.data.MediaPublisher
 import ir.idm.app.engine.DownloadCancelledException
 import ir.idm.app.engine.DownloadEngine
@@ -118,6 +120,7 @@ class DownloadService : Service() {
     }
 
     private fun startJob(id: Long) {
+        DebugLog.add("service", "starting download $id")
         val job = scope.launch(start = CoroutineStart.LAZY) { runDownload(id) }
         synchronized(lock) {
             if (jobs.containsKey(id)) return
@@ -130,10 +133,12 @@ class DownloadService : Service() {
         scope.launch {
             val settings = app.settingsStore.current()
             val blocked = settings.blocksMeteredNetwork(NetworkPolicy.isMetered(this@DownloadService))
+            DebugLog.add("service", "network changed: metered=$blocked")
             if (blocked) {
                 synchronized(lock) { engines.keys.toList() }.forEach { pause(it) }
             } else {
                 val requeued = repository.requeueWaitingForWifi(NetworkPolicy::isWaitingForWifi)
+                if (requeued > 0) DebugLog.add("service", "wifi is back: $requeued download(s) re-queued")
                 if (requeued > 0) {
                     ensureForeground()
                     pump()
@@ -186,12 +191,17 @@ class DownloadService : Service() {
             scope = scope,
             maxConnections = settings.maxConnections,
             speedLimitBps = settings.speedLimitBytesPerSecond,
+            log = AppEngineLog,
             onProgress = { progress ->
                 lastBytes.set(progress.downloadedBytes)
                 if (!finished.get()) onProgress(id, progress, lastUpdate)
             },
         )
-        synchronized(lock) { engines[id] = engine }
+        synchronized(lock) {
+            engines[id] = engine
+            // A pause that arrived before the engine existed must still be honoured.
+            if (pauseRequested.contains(id)) engine.cancel()
+        }
 
         val result: DownloadResult? = try {
             engine.download(entity.url, destination)
@@ -205,26 +215,38 @@ class DownloadService : Service() {
 
         finished.set(true)
 
-        if (result == null) {
-            val paused = synchronized(lock) { pauseRequested.contains(id) }
-            val parkedByPolicy = paused && settings.blocksMeteredNetwork(NetworkPolicy.isMetered(this))
-            repository.markFinished(
-                id,
-                if (paused) DownloadState.PAUSED else DownloadState.CANCELLED,
-                lastBytes.get(),
-                error = if (parkedByPolicy) NetworkPolicy.WAITING_FOR_WIFI else null,
-            )
-        } else if (result.state == DownloadState.COMPLETED) {
-            publishAndFinish(id, entity.fileName, entity.mimeType, result)
-        } else {
-            repository.markFinished(
+        val paused = synchronized(lock) { pauseRequested.contains(id) }
+        val outcome = outcomeState(result?.state, paused)
+
+        when {
+            outcome == DownloadState.COMPLETED && result != null ->
+                publishAndFinish(id, entity.fileName, entity.mimeType, result)
+
+            outcome == DownloadState.PAUSED || outcome == DownloadState.CANCELLED -> {
+                val parkedByPolicy = outcome == DownloadState.PAUSED &&
+                    settings.blocksMeteredNetwork(NetworkPolicy.isMetered(this))
+                DebugLog.add("service", "download $id -> ${outcome.name.lowercase()} at ${lastBytes.get()} bytes")
+                repository.markFinished(
+                    id,
+                    outcome,
+                    lastBytes.get(),
+                    error = if (parkedByPolicy) NetworkPolicy.WAITING_FOR_WIFI else null,
+                )
+            }
+
+            result != null -> repository.markFinished(
                 id = id,
-                state = result.state,
+                state = outcome,
                 downloaded = result.bytesWritten,
                 averageBps = result.averageBytesPerSecond,
                 peakConnections = result.peakConnections,
                 fallbackReason = result.fallbackReason,
+                sha256 = result.sha256,
+                mirrorsUsed = result.mirrorsUsed,
+                requests = result.requests,
             )
+
+            else -> repository.markFinished(id, DownloadState.CANCELLED, lastBytes.get())
         }
 
         finishJob(id)
@@ -278,14 +300,19 @@ class DownloadService : Service() {
             pauseRequested.add(id)
             engines[id]
         }
+        DebugLog.add("service", "pause requested for $id (engine=${engine != null})")
         if (engine != null) {
             engine.cancel()
         } else {
             scope.launch {
-                val entity = repository.find(id) ?: return@launch
-                if (entity.state == DownloadState.QUEUED.name || entity.state == DownloadState.RUNNING.name) {
+                val entity = repository.find(id)
+                if (entity != null &&
+                    (entity.state == DownloadState.QUEUED.name || entity.state == DownloadState.RUNNING.name)
+                ) {
                     repository.markFinished(id, DownloadState.PAUSED, entity.downloadedBytes)
                 }
+                // Nothing was running: this service exists only for that one write.
+                if (synchronized(lock) { jobs.isEmpty() }) stopIfIdle()
             }
         }
     }
@@ -296,12 +323,16 @@ class DownloadService : Service() {
             pauseRequested.remove(id)
             engines[id]
         }
+        DebugLog.add("service", "cancel requested for $id (engine=${engine != null})")
         if (engine != null) {
             engine.cancel()
         } else {
             scope.launch {
-                val entity = repository.find(id) ?: return@launch
-                repository.markFinished(id, DownloadState.CANCELLED, entity.downloadedBytes)
+                val entity = repository.find(id)
+                if (entity != null) {
+                    repository.markFinished(id, DownloadState.CANCELLED, entity.downloadedBytes)
+                }
+                if (synchronized(lock) { jobs.isEmpty() }) stopIfIdle()
             }
         }
     }

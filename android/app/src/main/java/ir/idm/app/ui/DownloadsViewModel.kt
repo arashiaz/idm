@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ir.idm.app.IdmApp
 import ir.idm.app.data.ChunkEntity
+import ir.idm.app.data.DebugLog
 import ir.idm.app.data.DownloadEntity
 import ir.idm.app.data.DownloadSettings
 import ir.idm.app.data.SettingsStore
@@ -35,6 +36,9 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyMap(),
     )
+
+    /** In-app diagnostics: the same lines the engine writes, without needing adb. */
+    val logLines: StateFlow<List<String>> = DebugLog.lines
 
     val settings: StateFlow<DownloadSettings> = settingsStore.settings.stateIn(
         scope = viewModelScope,
