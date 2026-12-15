@@ -201,11 +201,13 @@ class DownloadService : Service() {
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        manager.set(
-            AlarmManager.RTC_WAKEUP,
-            System.currentTimeMillis() + inMinutes * 60_000L + 5_000L,
-            pending,
-        )
+        runCatching {
+            manager.set(
+                AlarmManager.RTC_WAKEUP,
+                System.currentTimeMillis() + inMinutes * 60_000L + 5_000L,
+                pending,
+            )
+        }.onFailure { DebugLog.add("service", "could not arm the schedule alarm: ${it.message}") }
     }
 
     private fun cancelAlarm(requestCode: Int) {
@@ -460,14 +462,18 @@ class DownloadService : Service() {
     // ------------------------------------------------------------------ lifecycle
     private fun ensureForeground() {
         if (inForeground) return
-        ServiceCompat.startForeground(
-            this,
-            Notifications.SUMMARY_ID,
-            Notifications.summary(this, synchronized(lock) { jobs.size }),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-        )
-        inForeground = true
-        acquireLocks()
+        // Some OEM builds refuse the promotion (or the type); a download in the background is
+        // still better than a crash, so the failure is logged and the run continues.
+        val ok = runCatching {
+            ServiceCompat.startForeground(
+                this,
+                Notifications.SUMMARY_ID,
+                Notifications.summary(this, synchronized(lock) { jobs.size }),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        }.onFailure { DebugLog.add("service", "startForeground refused: ${it.message}") }.isSuccess
+        inForeground = ok
+        if (ok) acquireLocks()
     }
 
     private fun stopIfIdle() {
