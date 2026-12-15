@@ -211,6 +211,9 @@ class DownloadEngine(
                 maxConnections = effectiveMax,
                 initialConnections = initialTarget,
                 maxAvailableConnections = maxAvailable,
+                // Two samples per decision: one 500ms sample at a time made the hill climb
+                // chase noise on a mobile link.
+                windowNanos = 700_000_000L,
             )
         } else {
             null
@@ -261,7 +264,12 @@ class DownloadEngine(
                     lastBytes = bytes
                     lastSampleNanos = now
 
-                    if (controller != null) {
+                    // Near the end the server runs out of chunks, throughput "collapses" and the
+                    // controller would shrink for nothing - the log showed COOLDOWN -> 1 on a
+                    // download that was already 95% done.
+                    val remaining = length?.let { it - (downloaded.get() + resumedBytes) } ?: Long.MAX_VALUE
+                    val tail = length != null && remaining < length / 10
+                    if (controller != null && !tail) {
                         val decision = controller.tick(speed, now)
                         if (decision.action != ir.idm.core.ControllerAction.HOLD) {
                             log.d("controller ${decision.action} -> ${decision.targetConnections} " +

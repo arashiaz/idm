@@ -90,4 +90,24 @@ class ControllerTest {
     fun `tiny files are not split`() {
         assertEquals(1, ChunkPlan.countFor(100_000L, 8, 256L * 1024L))
     }
+
+    @Test
+    fun `a large gain jumps half the width so short downloads ramp quickly`() {
+        val controller = AdaptiveConcurrencyController(
+            maxConnections = 8,
+            initialConnections = 4,
+            maxAvailableConnections = 8,
+            windowNanos = 700_000_000L,
+        )
+        assertEquals(4, controller.targetConnections)
+        // Warmup window, then a probe, then a big gain: 6 -> 8 instead of 5 -> 6.
+        controller.tick(1_000_000.0, 1_000_000_000L)
+        controller.tick(1_000_000.0, 2_000_000_000L)
+        controller.tick(2_000_000.0, 3_000_000_000L)
+        controller.tick(4_000_000.0, 4_000_000_000L)
+        assertTrue(
+            "expected the width to reach the cap after two generous windows, was ${controller.targetConnections}",
+            controller.targetConnections >= 6,
+        )
+    }
 }

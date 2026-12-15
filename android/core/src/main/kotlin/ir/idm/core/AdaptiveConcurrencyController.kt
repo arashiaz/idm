@@ -123,9 +123,12 @@ class AdaptiveConcurrencyController(
                 bestTarget = targetConnections
                 bestAverage = max(bestAverage, average)
                 if (gain > aggressiveGain && targetConnections < cap) {
-                    // Clear linear scaling (per-connection throttle): jump two.
+                    // Clear linear scaling (per-connection throttle): jump half the width.
+                    // Short downloads spend their first seconds ramping, so 4 -> 6 -> 8 beats
+                    // 4 -> 6 -> 7 -> 8 measured on the device.
+                    val jump = max(2, targetConnections / 2)
                     previousWidth = targetConnections
-                    targetConnections = min(cap, targetConnections + 2)
+                    targetConnections = min(cap, targetConnections + jump)
                     pendingEvaluation = true
                     return ControllerAction.INCREASE
                 }

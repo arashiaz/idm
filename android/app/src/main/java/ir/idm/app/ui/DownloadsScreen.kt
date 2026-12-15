@@ -40,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,7 +64,12 @@ fun DownloadsScreen(
     val chunksByDownload by viewModel.chunks.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val logLines by viewModel.logLines.collectAsStateWithLifecycle()
-    var url by rememberSaveable { mutableStateOf("") }
+    // TextFieldValue, not String: a long URL otherwise scrolls to its tail and the field
+    // shows only "…arsroid.com).xapk". Keeping the selection at 0 shows the host instead.
+    var urlField by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(""))
+    }
+    val url = urlField.text
     var tab by rememberSaveable { mutableStateOf(0) }
     var showLog by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
@@ -70,21 +77,22 @@ fun DownloadsScreen(
     // A link shared from the browser starts downloading without any typing.
     LaunchedEffect(initialUrl) {
         val incoming = initialUrl ?: return@LaunchedEffect
-        url = incoming
+        urlField = TextFieldValue(incoming, selection = TextRange(0))
         viewModel.enqueue(incoming)
         tab = 0
         onUrlConsumed()
     }
 
+    // Cancelled rows are stopped, not broken: they stay here with Resume/Remove, because the
+    // user explicitly complained about a cancelled download being counted under "Failed".
     val active = downloads.filter {
         it.state == DownloadState.QUEUED.name ||
             it.state == DownloadState.RUNNING.name ||
-            it.state == DownloadState.PAUSED.name
+            it.state == DownloadState.PAUSED.name ||
+            it.state == DownloadState.CANCELLED.name
     }
     val completed = downloads.filter { it.state == DownloadState.COMPLETED.name }
-    val broken = downloads.filter {
-        it.state == DownloadState.FAILED.name || it.state == DownloadState.CANCELLED.name
-    }
+    val broken = downloads.filter { it.state == DownloadState.FAILED.name }
     val visible = when (tab) {
         0 -> active
         1 -> completed
@@ -104,14 +112,18 @@ fun DownloadsScreen(
         Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
+                    value = urlField,
+                    onValueChange = { urlField = it },
                     label = { Text("https://...  (more links = mirrors)") },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(
-                    onClick = { UrlExtractor.firstUrl(clipboard.getText()?.text)?.let { url = it } },
+                    onClick = {
+                        UrlExtractor.firstUrl(clipboard.getText()?.text)?.let {
+                            urlField = TextFieldValue(it, selection = TextRange(0))
+                        }
+                    },
                     modifier = Modifier.padding(start = 4.dp),
                 ) { Text("Paste") }
                 Button(
