@@ -47,4 +47,17 @@
     <string name="card_requests">%1$d requests</string>
     <string name="card_sources">%1$d sources</string>
     <string name="card_note">note: %1$s</string>
+    <string name="empty_title">No downloads yet</string>
+    <string name="empty_hint">Paste a link above and press Download.</string>
+    <string name="enqueued">Added to the queue</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_settings">Settings</string>
+    <string name="sheet_title">Download settings</string>
+    <string name="connections_hint">More than 8 connections rarely helps, and some servers throttle it.</string>
+    <string name="cd_paste">Paste from clipboard</string>
+    <string name="cd_settings">Settings</string>
+    <string name="cd_log">Diagnostics</string>
+    <string name="cd_pause">Pause</string>
+    <string name="cd_cancel">Cancel</string>
+    <string name="cd_delete">Delete</string>
 </resources>

@@ -47,4 +47,17 @@
     <string name="card_requests">%1$d درخواست</string>
     <string name="card_sources">%1$d منبع</string>
     <string name="card_note">یادداشت: %1$s</string>
+    <string name="empty_title">هنوز دانلودی نیست</string>
+    <string name="empty_hint">لینک را بالا بچسبان و «دانلود» را بزن.</string>
+    <string name="enqueued">به صف دانلود اضافه شد</string>
+    <string name="action_retry">تلاش دوباره</string>
+    <string name="action_settings">تنظیمات</string>
+    <string name="sheet_title">تنظیمات دانلود</string>
+    <string name="connections_hint">بیشتر از ۸ اتصال به‌ندرت سرعت را زیاد می‌کند و بعضی سرورها را حساس می‌کند.</string>
+    <string name="cd_paste">چسباندن از کلیپ‌بورد</string>
+    <string name="cd_settings">تنظیمات</string>
+    <string name="cd_log">گزارش رویدادها</string>
+    <string name="cd_pause">توقف</string>
+    <string name="cd_cancel">لغو</string>
+    <string name="cd_delete">حذف</string>
 </resources>
