@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -124,6 +126,7 @@ fun DownloadsScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val topBarScroll = androidx.compose.material3.TopAppBarDefaults.enterAlwaysScrollBehavior()
     val enqueuedMessage = stringResource(R.string.enqueued)
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -181,6 +184,7 @@ fun DownloadsScreen(
         },
     ) {
         Scaffold(
+            modifier = Modifier.nestedScroll(topBarScroll.nestedScrollConnection),
             containerColor = MaterialTheme.colorScheme.surface,
             topBar = {
                 TopAppBar(
@@ -210,6 +214,7 @@ fun DownloadsScreen(
                             }
                         }
                     },
+                    scrollBehavior = topBarScroll,
                     actions = {
                         IconButton(onClick = { showSettings = true }) {
                             Icon(
@@ -316,7 +321,7 @@ fun DownloadsScreen(
                 }
 
                 if (visible.isEmpty()) {
-                    EmptyState()
+                    EmptyState(onNewDownload = { showAdd = true })
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
@@ -436,7 +441,7 @@ private fun SuggestionCard(url: String, onDownload: () -> Unit, onDismiss: () ->
 }
 
 @Composable
-private fun EmptyState() {
+private fun EmptyState(onNewDownload: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -465,5 +470,14 @@ private fun EmptyState() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        Spacer(Modifier.height(18.dp))
+        androidx.compose.material3.OutlinedButton(
+            onClick = onNewDownload,
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.fab_new))
+        }
     }
 }
