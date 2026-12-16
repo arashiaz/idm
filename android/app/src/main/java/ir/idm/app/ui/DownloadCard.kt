@@ -1,5 +1,8 @@
 package ir.idm.app.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +13,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,9 +53,9 @@ import ir.idm.core.DownloadState
 import kotlinx.coroutines.delay
 
 /**
- * One download, in the order a person reads it: what is being downloaded, how far it got,
- * how fast, and then the two things you can do about it. Colours carry the state so the
- * list is scannable without reading a word.
+ * One download, flat and quiet: what it is, how far it got, and the two taps that matter.
+ * Colour lives in the badge, the chip and the bar; everything else stays neutral so a long
+ * list stays readable.
  */
 @Composable
 fun DownloadCard(
@@ -66,6 +68,7 @@ fun DownloadCard(
     onRemove: () -> Unit,
     onShare: () -> Unit,
     onDetails: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val total = download.totalBytes
     val running = download.state == DownloadState.RUNNING.name
@@ -88,15 +91,17 @@ fun DownloadCard(
     } else {
         null
     }
-    val fraction = remember(download.downloadedBytes, total) {
-        if (total != null && total > 0) {
-            (download.downloadedBytes.toFloat() / total).coerceIn(0f, 1f)
-        } else {
-            null
-        }
+    val target = when {
+        completed -> 1f
+        total != null && total > 0 -> (download.downloadedBytes.toFloat() / total).coerceIn(0f, 1f)
+        else -> 0f
     }
+    val fraction by animateFloatAsState(
+        targetValue = target,
+        animationSpec = tween(durationMillis = 400),
+        label = "progress",
+    )
 
-    val note = download.fallbackReason
     val status = LocalStatusColors.current
     val palette = when {
         completed -> status.successContainer to status.onSuccessContainer
@@ -104,24 +109,22 @@ fun DownloadCard(
         running -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
         else -> status.neutralContainer to status.onNeutralContainer
     }
-    val percentage = fraction?.let { "${(it * 100).toInt()}%" }
-    val speedText = formatMegabytes(download.downloadedBytes) +
-        (total?.let { " / " + formatMegabytes(it) } ?: "")
-    val conns = if (running) download.connections else download.peakConnections
-    // Resolved up front: stringResource is @Composable, the builders below are not.
+    val accent = when {
+        completed -> status.success
+        failed -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.primary
+    }
+
     val etaLabel = stringResource(R.string.card_eta, formatDuration(etaMillis ?: 0L))
+    val conns = if (running) download.connections else download.peakConnections
     val connsLabel = stringResource(
         if (running) R.string.card_conns else R.string.card_peak_conns,
         conns,
     )
-    val requestsLabel = stringResource(R.string.card_requests, download.requests)
-    val sourcesLabel = stringResource(R.string.card_sources, download.mirrorsUsed + 1)
-    val noteLabel = stringResource(R.string.card_note, note.orEmpty())
     val statusLabel = stringResource(statusRes(download.state))
-
     val meta = buildList {
-        if (percentage != null) add(percentage)
-        add(speedText)
+        if (total != null && total > 0) add("${(target * 100).toInt()}%")
+        add(formatMegabytes(download.downloadedBytes) + (total?.let { " / " + formatMegabytes(it) } ?: ""))
         if (elapsedMillis > 0) add("\u23F1 " + formatDuration(elapsedMillis))
         if (speedBps > 0) add("%.2f MB/s".format(speedBps / 1e6))
         if (etaMillis != null && etaMillis > 0) add(etaLabel)
@@ -129,16 +132,13 @@ fun DownloadCard(
     }.joinToString("  ·  ")
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = modifier.fillMaxWidth().clickable(onClick = onDetails),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onDetails)
-                .padding(14.dp),
-        ) {
+        Column(modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 6.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 FileBadge(extensionOf(download.fileName), palette.first, palette.second)
                 Spacer(Modifier.width(12.dp))
@@ -149,62 +149,67 @@ fun DownloadCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = ltr(meta),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 Spacer(Modifier.width(8.dp))
                 StateChip(statusLabel, palette.first, palette.second)
+                Spacer(Modifier.width(4.dp))
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             if (segments.size > 1 && !completed) {
-                // One block per connection: the parallel split made visible.
                 SegmentedProgressBar(
                     segments = segments,
                     total = total,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
                 )
             } else {
                 LinearProgressIndicator(
-                    progress = { fraction ?: if (completed) 1f else 0f },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                    color = if (completed) status.success else MaterialTheme.colorScheme.primary,
+                    progress = { fraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 6.dp)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = accent,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant,
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = ltr(meta),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (download.requests > 0 || download.mirrorsUsed > 0 || download.sha256 != null) {
-                val extra = buildList {
-                    download.sha256?.let { add("sha256 " + it.take(12) + "… ✓") }
-                    if (download.requests > 0) add(requestsLabel)
-                    if (download.mirrorsUsed > 0) add(sourcesLabel)
-                }.joinToString("  ·  ")
-                Text(
-                    text = ltr(extra),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (note != null) {
-                Text(
-                    text = ltr(noteLabel),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            download.sha256?.takeIf { completed }?.let { hash ->
+                Spacer(Modifier.height(6.dp))
+                Row {
+                    Text(
+                        text = ltr("sha256 " + hash.take(10) + "…  ✓"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (download.requests > 0) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = ltr(stringResource(R.string.card_requests, download.requests)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
             download.error?.let {
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = ltr(it),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
-            Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -234,6 +239,12 @@ fun DownloadCard(
 
                     completed -> {
                         FilledTonalButton(onClick = onOpen, enabled = download.uri != null) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_open),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.action_open))
                         }
                         if (download.uri != null) {
@@ -281,8 +292,8 @@ fun DownloadCard(
 private fun FileBadge(extension: String, container: Color, content: Color) {
     Box(
         modifier = Modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(13.dp))
+            .size(38.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(container),
         contentAlignment = Alignment.Center,
     ) {
@@ -323,8 +334,7 @@ private const val MAX_BANDS = 24
 
 /**
  * A hundred chunks means a hundred boxes twice a second, per card - enough recomposition work
- * to starve a mid-range phone (and the network threads with it, which showed up as a download
- * stuck at 0.00 MB/s). Chunks are merged into at most [MAX_BANDS] bands; the picture is the same.
+ * to starve a mid-range phone. Chunks are merged into at most [MAX_BANDS] bands.
  */
 private fun bandsOf(segments: List<ChunkEntity>, total: Long?): List<Band> {
     if (segments.isEmpty()) return emptyList()
@@ -343,8 +353,8 @@ private fun bandsOf(segments: List<ChunkEntity>, total: Long?): List<Band> {
 }
 
 /**
- * ADM draws one green block per connection; we do the same, in at most [MAX_BANDS] blocks.
- * Width is the byte span, fill is the progress, so a stalled piece is visible at a glance.
+ * ADM draws one block per connection; we do the same, in at most [MAX_BANDS] blocks. Width is
+ * the byte span, fill is the progress, so a stalled piece is visible at a glance.
  */
 @Composable
 private fun SegmentedProgressBar(
@@ -354,7 +364,7 @@ private fun SegmentedProgressBar(
 ) {
     val bands = remember(segments, total) { bandsOf(segments, total) }
     Row(
-        modifier = modifier.height(6.dp),
+        modifier = modifier.height(5.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         bands.forEach { band ->

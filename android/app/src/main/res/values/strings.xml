@@ -105,4 +105,19 @@
     <string name="clipboard_hint">A link is waiting in the clipboard</string>
     <string name="clipboard_download">Download it</string>
     <string name="cd_details">Details</string>
+    <string name="nav_open">Open menu</string>
+    <string name="drawer_downloads">Downloads</string>
+    <string name="drawer_completed">Completed</string>
+    <string name="drawer_failed">Failed</string>
+    <string name="drawer_settings">Download settings</string>
+    <string name="drawer_log">Diagnostics</string>
+    <string name="drawer_about">About</string>
+    <string name="drawer_subtitle">Fast, adaptive downloads</string>
+    <string name="fab_new">New download</string>
+    <string name="add_title">New download</string>
+    <string name="add_hint">Paste the link, press Download. Several links = several sources.</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_engine">Adaptive multi-connection engine · up to %1$d connections</string>
+    <string name="about_font">Vazirmatn typeface · SIL Open Font License</string>
+    <string name="about_made">Built for real mobile links, not demos.</string>
 </resources>

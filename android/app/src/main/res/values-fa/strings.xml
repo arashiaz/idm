@@ -105,4 +105,19 @@
     <string name="clipboard_hint">یک لینک در کلیپ‌بورد منتظر است</string>
     <string name="clipboard_download">همان را دانلود کن</string>
     <string name="cd_details">جزئیات</string>
+    <string name="nav_open">باز کردن منو</string>
+    <string name="drawer_downloads">دانلودها</string>
+    <string name="drawer_completed">تمام‌شده‌ها</string>
+    <string name="drawer_failed">ناموفق‌ها</string>
+    <string name="drawer_settings">تنظیمات دانلود</string>
+    <string name="drawer_log">گزارش رویدادها</string>
+    <string name="drawer_about">دربارهٔ برنامه</string>
+    <string name="drawer_subtitle">دانلود سریع و هوشمند</string>
+    <string name="fab_new">دانلود جدید</string>
+    <string name="add_title">دانلود جدید</string>
+    <string name="add_hint">لینک را بچسبان و دانلود را بزن. چند لینک = چند منبع.</string>
+    <string name="about_version">نسخهٔ %1$s</string>
+    <string name="about_engine">موتور چنداتصالی هوشمند · تا %1$d اتصال</string>
+    <string name="about_font">قلم وزیرمتن · مجوز SIL OFL</string>
+    <string name="about_made">برای اینترنت واقعی گوشی ساخته شده، نه برای دمو.</string>
 </resources>
