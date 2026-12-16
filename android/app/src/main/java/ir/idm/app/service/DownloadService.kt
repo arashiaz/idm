@@ -30,7 +30,10 @@ import ir.idm.core.DownloadProgress
 import ir.idm.core.DownloadResult
 import ir.idm.core.DownloadState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -84,6 +87,10 @@ class DownloadService : Service() {
     override fun onCreate() {
         super.onCreate()
         runCatching { connectivity?.registerDefaultNetworkCallback(networkCallback) }
+        scope.launch {
+            val orphans = repository.recoverInterrupted()
+            if (orphans > 0) DebugLog.add("service", "recovered $orphans interrupted download(s)")
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -111,8 +118,13 @@ class DownloadService : Service() {
             ACTION_PAUSE_ALL -> scope.launch {
                 val running = synchronized(lock) { engines.keys.toList() }
                 running.forEach { pause(it) }
+                // Anything RUNNING without an engine (an orphan) is paused at the database too.
+                val orphans = repository.recoverInterrupted()
                 val parked = repository.pauseQueued()
-                DebugLog.add("service", "pause all: ${running.size} running, $parked queued parked")
+                DebugLog.add(
+                    "service",
+                    "pause all: ${running.size} running, $orphans orphans, $parked queued parked",
+                )
                 if (synchronized(lock) { jobs.isEmpty() }) stopIfIdle()
             }
             ACTION_RESUME_ALL -> scope.launch {
@@ -131,28 +143,48 @@ class DownloadService : Service() {
     }
 
     // ------------------------------------------------------------------ the queue
-    /** Starts as many queued downloads as the concurrency setting allows. */
+    private val pumping = AtomicBoolean(false)
+    private val pumpAgain = AtomicBoolean(false)
+
+    /**
+     * Starts as many queued downloads as the concurrency setting allows.
+     *
+     * Coalescing, not fire-and-forget: a second pump that arrives while one is running sets a
+     * flag instead of racing it, and [stopIfIdle] refuses to stop the service while a pump is
+     * in flight. The old code let `stopIfIdle()` run before the pump coroutine had registered
+     * its jobs, which stopped the service and left rows stuck in RUNNING - which is why
+     * "pause all" worked once and then stopped working.
+     */
     private fun pump() {
+        pumpAgain.set(true)
+        if (!pumping.compareAndSet(false, true)) return
         scope.launch {
-            val settings = app.settingsStore.current()
-            armSchedule(settings.schedule)
-            if (!settings.schedule.isOpen(nowMinute())) {
-                // Outside the window nothing starts, and whatever is running stops where it is.
-                val running = synchronized(lock) { engines.keys.toList() }
-                if (running.isNotEmpty()) {
-                    DebugLog.add("service", "schedule closed: pausing ${running.size} download(s)")
-                    running.forEach { pause(it) }
-                }
-                if (synchronized(lock) { jobs.isEmpty() }) stopIfIdle()
-                return@launch
+            try {
+                while (pumpAgain.getAndSet(false)) runPump()
+            } finally {
+                pumping.set(false)
             }
-            val limit = settings.maxConcurrentDownloads
-            val queued = repository.queued().map { it.id }
-            val running = synchronized(lock) { jobs.keys.toSet() }
-            val toStart = QueuePolicy.nextToStart(queued, running.size, limit).filterNot { it in running }
-            toStart.forEach { id -> startJob(id) }
-            if (synchronized(lock) { jobs.isEmpty() }) stopIfIdle()
+            stopIfIdle()
         }
+    }
+
+    private suspend fun runPump() {
+        val settings = app.settingsStore.current()
+        armSchedule(settings.schedule)
+        if (!settings.schedule.isOpen(nowMinute())) {
+            // Outside the window nothing starts, and whatever is running stops where it is.
+            val running = synchronized(lock) { engines.keys.toList() }
+            if (running.isNotEmpty()) {
+                DebugLog.add("service", "schedule closed: pausing ${running.size} download(s)")
+                running.forEach { pause(it) }
+            }
+            return
+        }
+        val limit = settings.maxConcurrentDownloads
+        val queued = repository.queued().map { it.id }
+        val running = synchronized(lock) { jobs.keys.toSet() }
+        val toStart = QueuePolicy.nextToStart(queued, running.size, limit).filterNot { it in running }
+        toStart.forEach { id -> startJob(id) }
     }
 
     private fun startJob(id: Long) {
@@ -241,6 +273,25 @@ class DownloadService : Service() {
     }
 
     private suspend fun runDownload(id: Long) {
+        try {
+            runDownloadInner(id)
+        } catch (cancelled: CancellationException) {
+            // The service is going away (stopSelf, process death, an OEM kill). Keep the bytes
+            // and leave the row resumable, instead of a row that claims to be running forever.
+            withContext(NonCancellable) {
+                val entity = runCatching { repository.find(id) }.getOrNull()
+                if (entity != null && entity.state == DownloadState.RUNNING.name) {
+                    DebugLog.add("service", "download $id interrupted; parked as paused")
+                    runCatching {
+                        repository.markFinished(id, DownloadState.PAUSED, entity.downloadedBytes)
+                    }
+                }
+            }
+            throw cancelled
+        }
+    }
+
+    private suspend fun runDownloadInner(id: Long) {
         val entity = repository.find(id)
         if (entity == null) {
             finishJob(id)
@@ -277,12 +328,21 @@ class DownloadService : Service() {
             ?.filter { it.isNotBlank() }
             .orEmpty()
 
+        // Several downloads share one link: eight sockets each would be sixteen on a mobile
+        // connection, which measured as a crawl. Split the configured budget instead.
+        val concurrent = synchronized(lock) { jobs.size }.coerceAtLeast(1)
+        val connectionsEach = (settings.maxConnections / concurrent)
+            .coerceAtLeast(DownloadSettings.MIN_CONNECTIONS)
+        if (concurrent > 1) {
+            DebugLog.add("service", "$concurrent parallel: $connectionsEach connections each")
+        }
+
         val engine = DownloadEngine(
             source = HttpSource(app.httpClient),
             mirrors = mirrors,
             journal = repository.journalFor(id),
             scope = scope,
-            maxConnections = settings.maxConnections,
+            maxConnections = connectionsEach,
             speedLimitBps = settings.speedLimitBytesPerSecond,
             log = AppEngineLog,
             onProgress = { progress ->
@@ -477,6 +537,7 @@ class DownloadService : Service() {
     }
 
     private fun stopIfIdle() {
+        if (pumping.get()) return
         if (synchronized(lock) { jobs.isNotEmpty() }) return
         releaseLocks()
         if (inForeground) {

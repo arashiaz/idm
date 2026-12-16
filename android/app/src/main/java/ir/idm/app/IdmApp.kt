@@ -6,6 +6,7 @@ import ir.idm.app.data.IdmDatabase
 import ir.idm.app.data.SettingsStore
 import ir.idm.app.service.Notifications
 import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import java.util.concurrent.TimeUnit
@@ -26,7 +27,15 @@ class IdmApp : Application() {
      * (no handshake per range request).
      */
     val httpClient: OkHttpClient by lazy {
+        // OkHttp caps calls per host at 5 by default. We deliberately open one socket per
+        // chunk, so with 8 connections (and several downloads) the dispatcher was the real
+        // ceiling - which is exactly the "many connections, 0.00 MB/s" pattern on the device.
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 64
+            maxRequestsPerHost = 64
+        }
         OkHttpClient.Builder()
+            .dispatcher(dispatcher)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)

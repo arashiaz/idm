@@ -29,6 +29,14 @@ interface DownloadDao {
     @Update
     suspend fun update(download: DownloadEntity)
 
+    /**
+     * Every row still marked RUNNING goes back to PAUSED. Rows in that state with no engine
+     * behind them are orphans (process death, OEM kill, a stopped service), and they used to
+     * sit on the screen pretending to download at 0.00 MB/s.
+     */
+    @Query("UPDATE downloads SET state = :paused, runningSince = NULL WHERE state = :running")
+    suspend fun pauseRunning(paused: String, running: String): Int
+
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun delete(id: Long)
 

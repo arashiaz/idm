@@ -26,7 +26,8 @@ class DownloadRepository(
         dao.insert(
             DownloadEntity(
                 url = url,
-                fileName = fileName,
+                // A link without a usable name must not produce a nameless card.
+                fileName = fileName.ifBlank { "download-${System.currentTimeMillis()}.bin" },
                 mimeType = mimeType,
                 state = DownloadState.QUEUED.name,
                 mirrorUrls = mirrors.takeIf { it.isNotEmpty() }?.joinToString(" "),
@@ -152,6 +153,10 @@ class DownloadRepository(
         parked.forEach { markQueued(it.id) }
         return parked.size
     }
+
+    /** Sweeps rows that claim to be running when nothing is. Returns how many were rescued. */
+    suspend fun recoverInterrupted(): Int =
+        dao.pauseRunning(DownloadState.PAUSED.name, DownloadState.RUNNING.name)
 
     /** "Pause all": the queue is parked too, so nothing starts behind the user's back. */
     suspend fun pauseQueued(): Int {

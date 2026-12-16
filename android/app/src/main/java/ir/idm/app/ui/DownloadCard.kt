@@ -314,9 +314,37 @@ private fun StateChip(label: String, container: Color, content: Color) {
     }
 }
 
+/** One drawn block: how much of the file it covers, and how much of that is done. */
+private data class Band(val bytes: Long, val doneBytes: Long) {
+    val fill: Float get() = if (bytes <= 0L) 0f else (doneBytes.toFloat() / bytes).toFloat()
+}
+
+private const val MAX_BANDS = 24
+
 /**
- * ADM draws one green block per connection; we do the same. Width is the chunk's byte
- * span, fill is that chunk's progress, so a stalled piece is visible at a glance.
+ * A hundred chunks means a hundred boxes twice a second, per card - enough recomposition work
+ * to starve a mid-range phone (and the network threads with it, which showed up as a download
+ * stuck at 0.00 MB/s). Chunks are merged into at most [MAX_BANDS] bands; the picture is the same.
+ */
+private fun bandsOf(segments: List<ChunkEntity>, total: Long?): List<Band> {
+    if (segments.isEmpty()) return emptyList()
+    val perBand = (segments.size + MAX_BANDS - 1) / MAX_BANDS
+    return segments.chunked(perBand.coerceAtLeast(1)).map { group ->
+        var bytes = 0L
+        var done = 0L
+        group.forEach { segment ->
+            val upper = segment.end ?: total ?: segment.start
+            val span = (upper - segment.start).coerceAtLeast(1L)
+            bytes += span
+            done += segment.progress.coerceIn(0L, span)
+        }
+        Band(bytes, done)
+    }
+}
+
+/**
+ * ADM draws one green block per connection; we do the same, in at most [MAX_BANDS] blocks.
+ * Width is the byte span, fill is the progress, so a stalled piece is visible at a glance.
  */
 @Composable
 private fun SegmentedProgressBar(
@@ -324,24 +352,22 @@ private fun SegmentedProgressBar(
     total: Long?,
     modifier: Modifier = Modifier,
 ) {
+    val bands = remember(segments, total) { bandsOf(segments, total) }
     Row(
         modifier = modifier.height(6.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        segments.forEach { segment ->
-            val upper = segment.end ?: total ?: segment.start
-            val span = (upper - segment.start).coerceAtLeast(1L)
-            val done = segment.progress.coerceIn(0L, span).toFloat() / span.toFloat()
+        bands.forEach { band ->
             Box(
                 modifier = Modifier
-                    .weight(span.toFloat())
+                    .weight(band.bytes.toFloat().coerceAtLeast(1f))
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(3.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(done)
+                        .fillMaxWidth(band.fill)
                         .fillMaxHeight()
                         .background(MaterialTheme.colorScheme.primary),
                 )
