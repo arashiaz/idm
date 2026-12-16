@@ -459,11 +459,17 @@ class DownloadEngine(
     }
 
     private suspend fun restore(info: ProbeInfo, partFile: File): List<Chunk>? {
-        val entry = journal.load(info.finalUrl) ?: return null
-        if (entry.length == null || entry.length != info.contentLength) return null
-        if (entry.validator != info.validator) return null
-        if (!partFile.exists() || partFile.length() != info.contentLength) return null
-        if (entry.chunks.isEmpty()) return null
+        val entry = journal.load(info.finalUrl)
+            ?: return refuse("no journal entry")
+        val verdict = ResumePolicy.check(
+            entryLength = entry.length,
+            nowLength = info.contentLength,
+            entryValidator = entry.validator,
+            nowValidator = info.validator,
+            partFileLength = if (partFile.exists()) partFile.length() else null,
+            planSize = entry.chunks.size,
+        )
+        if (verdict != ResumePolicy.Verdict.Usable) return refuse("journal rejected: $verdict")
         return entry.chunks.map { snapshot ->
             Chunk(
                 start = snapshot.start,
@@ -472,6 +478,12 @@ class DownloadEngine(
                 done = snapshot.done,
             )
         }
+    }
+
+    /** A rejected journal means starting over; a silent one means nobody can tell why. */
+    private fun refuse(reason: String): List<Chunk>? {
+        log.i("resume: $reason - starting from zero")
+        return null
     }
 
     private suspend fun saveJournal(info: ProbeInfo, scheduler: ChunkScheduler) {

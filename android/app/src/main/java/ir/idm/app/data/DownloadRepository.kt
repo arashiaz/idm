@@ -158,6 +158,13 @@ class DownloadRepository(
     suspend fun recoverInterrupted(): Int =
         dao.pauseRunning(DownloadState.PAUSED.name, DownloadState.RUNNING.name)
 
+    /** Rows that claim to be running but have no engine behind them (the real orphans). */
+    suspend fun pauseRunningExcept(alive: Set<Long>): Int {
+        val rows = dao.byState(DownloadState.RUNNING.name).filterNot { it.id in alive }
+        rows.forEach { markFinished(it.id, DownloadState.PAUSED, it.downloadedBytes) }
+        return rows.size
+    }
+
     /** "Pause all": the queue is parked too, so nothing starts behind the user's back. */
     suspend fun pauseQueued(): Int {
         val queued = dao.byState(DownloadState.QUEUED.name)

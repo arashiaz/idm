@@ -11,7 +11,9 @@ class RoomJournal(
 
     override suspend fun load(url: String): Journal.Entry? {
         val download = dao.find(downloadId) ?: return null
-        if (download.url != url) return null
+        // No URL comparison: a redirect rewrites the final URL while the bytes stay the same,
+        // and comparing it threw away perfectly good progress. Length and validator still have
+        // to match (ResumePolicy), which is what actually protects against a different file.
         val chunks = dao.chunks(downloadId)
         if (chunks.isEmpty()) return null
         return Journal.Entry(

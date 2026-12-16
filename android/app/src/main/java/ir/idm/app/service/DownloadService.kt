@@ -70,6 +70,8 @@ class DownloadService : Service() {
         get() = getSystemService(ConnectivityManager::class.java)
 
     /** Wi-Fi coming back resumes what "Wi-Fi only" parked; going away pauses what is running. */
+    private val lastMetered = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
+
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
             recheckNetwork()
@@ -119,8 +121,9 @@ class DownloadService : Service() {
             ACTION_PAUSE_ALL -> scope.launch {
                 val running = synchronized(lock) { engines.keys.toList() }
                 running.forEach { pause(it) }
-                // Anything RUNNING without an engine (an orphan) is paused at the database too.
-                val orphans = repository.recoverInterrupted()
+                // Only rows with no engine behind them are orphans; the ones above are being
+                // paused by their own engines, which also write the row.
+                val orphans = repository.pauseRunningExcept(running.toSet())
                 val parked = repository.pauseQueued()
                 DebugLog.add(
                     "service",
@@ -258,8 +261,12 @@ class DownloadService : Service() {
     private fun recheckNetwork() {
         scope.launch {
             val settings = app.settingsStore.current()
-            val blocked = settings.blocksMeteredNetwork(NetworkPolicy.isMetered(this@DownloadService))
-            DebugLog.add("service", "network changed: metered=$blocked")
+            val metered = NetworkPolicy.isMetered(this@DownloadService)
+            val blocked = settings.blocksMeteredNetwork(metered)
+            // Phones report capability changes every few seconds (VoLTE, Wi-Fi calling); only a
+            // real change of metered-ness is worth a database query and a log line.
+            if (lastMetered.getAndSet(metered) == metered) return@launch
+            DebugLog.add("service", "network changed: metered=$metered")
             if (blocked) {
                 synchronized(lock) { engines.keys.toList() }.forEach { pause(it) }
             } else {
