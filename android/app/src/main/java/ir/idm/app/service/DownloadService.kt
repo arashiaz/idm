@@ -17,6 +17,7 @@ import androidx.core.app.ServiceCompat
 import ir.idm.app.IdmApp
 import ir.idm.app.R
 import ir.idm.app.data.AppEngineLog
+import ir.idm.app.data.ConnectionBudget
 import ir.idm.app.data.DebugLog
 import ir.idm.app.data.DownloadSettings
 import ir.idm.app.data.Folders
@@ -331,8 +332,7 @@ class DownloadService : Service() {
         // Several downloads share one link: eight sockets each would be sixteen on a mobile
         // connection, which measured as a crawl. Split the configured budget instead.
         val concurrent = synchronized(lock) { jobs.size }.coerceAtLeast(1)
-        val connectionsEach = (settings.maxConnections / concurrent)
-            .coerceAtLeast(DownloadSettings.MIN_CONNECTIONS)
+        val connectionsEach = ConnectionBudget.perDownload(settings.maxConnections, concurrent)
         if (concurrent > 1) {
             DebugLog.add("service", "$concurrent parallel: $connectionsEach connections each")
         }
