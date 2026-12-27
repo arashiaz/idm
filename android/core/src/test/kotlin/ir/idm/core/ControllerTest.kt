@@ -102,11 +102,13 @@ class ControllerTest {
             windowNanos = 700_000_000L,
         )
         assertEquals(4, controller.targetConnections)
-        // Warmup window, then a probe, then a big gain: 6 -> 8 instead of 5 -> 6.
+        // The first tick only opens the window; then warm-up, probe, settle, and finally
+        // the big gain that is worth jumping half the width for.
         controller.tick(1_000_000.0, 1_000_000_000L)
         controller.tick(1_000_000.0, 2_000_000_000L)
-        controller.tick(2_000_000.0, 3_000_000_000L)
-        controller.tick(4_000_000.0, 4_000_000_000L)
+        controller.tick(1_000_000.0, 3_000_000_000L)
+        controller.tick(2_000_000.0, 4_000_000_000L)
+        controller.tick(4_000_000.0, 5_000_000_000L)
         // JUnit 5 puts the message second, unlike JUnit 4.
         assertTrue(
             controller.targetConnections >= 6,
@@ -122,19 +124,20 @@ class ControllerTest {
             maxAvailableConnections = 8,
             windowNanos = 700_000_000L,
         )
-        controller.tick(1_000_000.0, 1_000_000_000L) // warm-up
-        val probe = controller.tick(1_000_000.0, 2_000_000_000L)
+        controller.tick(1_000_000.0, 1_000_000_000L) // opens the window
+        controller.tick(1_000_000.0, 2_000_000_000L) // warm-up
+        val probe = controller.tick(1_000_000.0, 3_000_000_000L)
         assertEquals(ControllerAction.PROBE, probe.action)
         assertEquals(4, controller.targetConnections)
 
         // Handshake + first read make this window slower than the steady state; if it were
         // taken at face value the probe would read as a loss and the climb would stall.
-        val settle = controller.tick(600_000.0, 3_000_000_000L)
+        val settle = controller.tick(600_000.0, 4_000_000_000L)
         assertEquals(ControllerAction.SETTLE, settle.action)
         assertEquals(4, controller.targetConnections)
 
         // Settled window against the pre-probe baseline: +80% -> keep, and jump.
-        val decision = controller.tick(1_800_000.0, 4_000_000_000L)
+        val decision = controller.tick(1_800_000.0, 5_000_000_000L)
         assertEquals(ControllerAction.INCREASE, decision.action)
         assertTrue(controller.targetConnections >= 6, "was ${controller.targetConnections}")
     }
