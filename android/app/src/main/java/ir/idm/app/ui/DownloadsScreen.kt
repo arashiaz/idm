@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
@@ -101,6 +102,7 @@ fun DownloadsScreen(
     val chunksByDownload by viewModel.chunks.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val logLines by viewModel.logLines.collectAsStateWithLifecycle()
+    val messageRes by viewModel.messageRes.collectAsStateWithLifecycle()
 
     var urlField by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(""))
@@ -128,6 +130,18 @@ fun DownloadsScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val topBarScroll = androidx.compose.material3.TopAppBarDefaults.enterAlwaysScrollBehavior()
     val enqueuedMessage = stringResource(R.string.enqueued)
+
+    // Anything the system refused to do (an APK without the install gate, a file with no
+    // handler) is said here instead of failing silently.
+    LaunchedEffect(messageRes) {
+        val res = messageRes ?: return@LaunchedEffect
+        snackbar.showSnackbar(
+            message = context.getString(res),
+            withDismissAction = true,
+            duration = SnackbarDuration.Long,
+        )
+        viewModel.consumeMessage()
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentDownloads by rememberUpdatedState(downloads)

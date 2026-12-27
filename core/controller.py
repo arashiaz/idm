@@ -9,8 +9,11 @@ The search is an explicit hill climb rather than a pure gain test, because a
 throughput *gain* only means something after the width changed:
 
   * steady state  -> probe one connection wider (once, then measure)
-  * after a probe -> keep the new width if throughput improved measurably,
-                     otherwise revert to the width that was fastest and wait
+  * right after a widening the next window is a *settle* window: a fresh socket
+    still pays for DNS/TLS, so its first window under-reports and judging it made
+    the climb stall below the cap
+  * after the settle -> keep the new width if throughput improved measurably,
+                        otherwise revert to the width that was fastest and wait
   * a sudden collapse -> shrink immediately and adopt the new reality
 
 The controller is pure logic: no I/O, no threads, time is passed in. The Kotlin
@@ -40,6 +43,8 @@ class ControllerConfig:
     probe_every_windows: int = 1
     # Ignore the first window: connection setup and TLS skew the numbers.
     warmup_windows: int = 1
+    # Windows to skip after widening: same reason, one connection at a time.
+    settle_windows: int = 1
 
 
 @dataclass
@@ -68,6 +73,7 @@ class AdaptiveController:
         self._cooldown = 0
         self._previous_width = self.target
         self._pending_evaluation = False
+        self._settle = 0
         # Start ready to probe so the first steady window can explore.
         self._since_probe = self.cfg.probe_every_windows
 
@@ -92,6 +98,12 @@ class AdaptiveController:
             self._prev_avg = avg
             return ControllerSample(self.target, avg, None, "warmup")
 
+        if self._settle > 0:
+            # Keep _prev_avg: the comparison that follows must be settled window
+            # against the pre-probe steady state, not against a diluted one.
+            self._settle -= 1
+            return ControllerSample(self.target, avg, None, "settle")
+
         gain = None if not self._prev_avg else (avg / self._prev_avg - 1.0)
         action = self._decide(avg, gain)
         self._prev_avg = avg
@@ -105,6 +117,7 @@ class AdaptiveController:
         self._best_target = self.target
         self._previous_width = self.target
         self._pending_evaluation = False
+        self._settle = 0
         self._cooldown = self.cfg.cooldown_windows_after_drop
 
     # ----------------------------------------------------------------- private
@@ -124,6 +137,7 @@ class AdaptiveController:
                     self._previous_width = self.target
                     self.target = min(self.cap, self.target + 2)
                     self._pending_evaluation = True
+                    self._settle = self.cfg.settle_windows
                     return "increase"
                 self._since_probe = self.cfg.probe_every_windows
                 return "increase"
@@ -161,6 +175,7 @@ class AdaptiveController:
             self.target += 1
             self._since_probe = 0
             self._pending_evaluation = True
+            self._settle = self.cfg.settle_windows
             return "probe"
 
         return "hold"

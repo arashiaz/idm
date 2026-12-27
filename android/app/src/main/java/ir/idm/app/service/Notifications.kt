@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.app.NotificationCompat
 import ir.idm.app.R
+import ir.idm.app.ui.FileOpener
 import ir.idm.app.ui.MainActivity
 import ir.idm.core.DownloadProgress
 
@@ -54,13 +55,18 @@ object Notifications {
             .setPriority(if (alert) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_LOW)
 
         if (fileUri != null) {
+            // Same rules as the in-app button: an APK needs the install gate first, and the
+            // action must carry the content-URI grant or the installer reads nothing.
+            val opensApk = FileOpener.isApk(mimeType, fileName)
+            val intent = when {
+                opensApk && !FileOpener.canInstall(context) -> FileOpener.installSettings(context)
+                opensApk -> FileOpener.viewIntent(fileUri, FileOpener.APK_MIME)
+                else -> FileOpener.viewIntent(fileUri, mimeType ?: "*/*")
+            }
             val open = PendingIntent.getActivity(
                 context,
                 doneId(downloadId),
-                Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(fileUri, mimeType ?: "*/*")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                },
+                intent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             builder.addAction(0, context.getString(R.string.action_open), open)

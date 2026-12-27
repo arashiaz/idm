@@ -11,6 +11,7 @@
     <string name="action_remove">Remove</string>
     <string name="action_open">Open</string>
     <string name="action_copy">Copy</string>
+    <string name="action_install">Install</string>
     <string name="action_close">Close</string>
     <string name="action_log">Log</string>
     <string name="action_download">Download</string>
@@ -120,4 +121,7 @@
     <string name="about_engine">Adaptive multi-connection engine · up to %1$d connections</string>
     <string name="about_font">Vazirmatn typeface · SIL Open Font License</string>
     <string name="about_made">Built for real mobile links, not demos.</string>
+    <string name="open_need_install">Allow "install unknown apps" for IDM, then tap Open again</string>
+    <string name="open_no_app">No app on the phone could open this file</string>
+    <string name="open_no_file">The file is no longer in Downloads; it may have been moved</string>
 </resources>

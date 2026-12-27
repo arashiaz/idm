@@ -64,8 +64,10 @@ class ControllerTest {
         controller.tick(4_000_000.0, 0)
         controller.tick(4_000_000.0, 400_000_000L)
         controller.tick(4_000_000.0, 800_000_000L)
+        // The window after a widening settles before it is judged.
+        controller.tick(4_000_000.0, 1_200_000_000L)
         val before = controller.targetConnections
-        val decision = controller.tick(300_000.0, 1_200_000_000L)
+        val decision = controller.tick(300_000.0, 1_600_000_000L)
         assertEquals(ControllerAction.DECREASE, decision.action)
         assertTrue(controller.targetConnections < before)
     }
@@ -110,5 +112,30 @@ class ControllerTest {
             controller.targetConnections >= 6,
             "expected the width to reach the cap after two generous windows, was ${controller.targetConnections}",
         )
+    }
+
+    @Test
+    fun `a widened width is judged only after the new socket settles`() {
+        val controller = AdaptiveConcurrencyController(
+            maxConnections = 8,
+            initialConnections = 3,
+            maxAvailableConnections = 8,
+            windowNanos = 700_000_000L,
+        )
+        controller.tick(1_000_000.0, 1_000_000_000L) // warm-up
+        val probe = controller.tick(1_000_000.0, 2_000_000_000L)
+        assertEquals(ControllerAction.PROBE, probe.action)
+        assertEquals(4, controller.targetConnections)
+
+        // Handshake + first read make this window slower than the steady state; if it were
+        // taken at face value the probe would read as a loss and the climb would stall.
+        val settle = controller.tick(600_000.0, 3_000_000_000L)
+        assertEquals(ControllerAction.SETTLE, settle.action)
+        assertEquals(4, controller.targetConnections)
+
+        // Settled window against the pre-probe baseline: +80% -> keep, and jump.
+        val decision = controller.tick(1_800_000.0, 4_000_000_000L)
+        assertEquals(ControllerAction.INCREASE, decision.action)
+        assertTrue(controller.targetConnections >= 6, "was ${controller.targetConnections}")
     }
 }

@@ -131,8 +131,12 @@ fun main() {
         controller.tick(4_000_000.0, 0)
         controller.tick(4_000_000.0, 400_000_000L)   // warm-up window
         controller.tick(4_000_000.0, 800_000_000L)   // probes 3 -> 4
+        val settle = controller.tick(4_000_000.0, 1_200_000_000L)  // new socket settles
+        check("the window after a widening settles instead of judging", settle.action == ControllerAction.SETTLE) {
+            "got ${settle.action}"
+        }
         val before = controller.targetConnections
-        val decision = controller.tick(300_000.0, 1_200_000_000L)
+        val decision = controller.tick(300_000.0, 1_600_000_000L)
         check("collapse triggers a decrease", decision.action == ControllerAction.DECREASE) { "got ${decision.action}" }
         check("decrease lowers the width", controller.targetConnections < before) {
             "before=$before after=${controller.targetConnections}"

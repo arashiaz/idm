@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ir.idm.app.IdmApp
+import ir.idm.app.R
 import ir.idm.app.data.ChunkEntity
 import ir.idm.app.data.DebugLog
 import ir.idm.app.data.DownloadEntity
@@ -15,8 +16,10 @@ import ir.idm.app.data.UrlExtractor
 import ir.idm.app.data.FileNames
 import ir.idm.app.data.MimeTypes
 import ir.idm.app.service.DownloadService
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -112,13 +115,37 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * One tap: open the file, or - for an APK - start the install.
+     *
+     * Whatever the system answered, the screen says it out loud: silence was the bug the
+     * user reported ("باز کردن هیچ کاری نکرد").
+     */
     fun open(download: DownloadEntity) {
-        val uri = download.uri ?: return
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(Uri.parse(uri), download.mimeType)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val uri = download.uri
+        if (uri == null) {
+            _messageRes.value = R.string.open_no_file
+            return
         }
-        runCatching { getApplication<Application>().startActivity(intent) }
+        val outcome = FileOpener.open(
+            context = getApplication(),
+            uriString = uri,
+            mimeType = download.mimeType,
+            fileName = download.fileName,
+        )
+        _messageRes.value = when (outcome) {
+            OpenOutcome.NeedsInstallPermission -> R.string.open_need_install
+            OpenOutcome.NoApp -> R.string.open_no_app
+            OpenOutcome.Started -> null
+        }
+    }
+
+    /** A one-shot line for the snackbar; the screen clears it after showing. */
+    private val _messageRes = MutableStateFlow<Int?>(null)
+    val messageRes: StateFlow<Int?> = _messageRes.asStateFlow()
+
+    fun consumeMessage() {
+        _messageRes.value = null
     }
 
     fun pause(id: Long) {

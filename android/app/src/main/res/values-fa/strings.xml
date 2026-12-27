@@ -11,6 +11,7 @@
     <string name="action_remove">حذف</string>
     <string name="action_open">باز کردن</string>
     <string name="action_copy">کپی</string>
+    <string name="action_install">نصب</string>
     <string name="action_close">بستن</string>
     <string name="action_log">گزارش</string>
     <string name="action_download">دانلود</string>
@@ -120,4 +121,7 @@
     <string name="about_engine">موتور چنداتصالی هوشمند · تا %1$d اتصال</string>
     <string name="about_font">قلم وزیرمتن · مجوز SIL OFL</string>
     <string name="about_made">برای اینترنت واقعی گوشی ساخته شده، نه برای دمو.</string>
+    <string name="open_need_install">اجازهٔ «نصب برنامه‌های ناشناس» را برای IDM روشن کن، بعد دوباره «باز کردن» را بزن</string>
+    <string name="open_no_app">برنامه‌ای برای باز کردن این فایل روی گوشی پیدا نشد</string>
+    <string name="open_no_file">فایل دیگر در پوشهٔ دانلود نیست؛ شاید جابه‌جا شده باشد</string>
 </resources>

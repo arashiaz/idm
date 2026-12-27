@@ -221,6 +221,11 @@ class DownloadEngine(
         val startTarget = controller?.targetConnections
             ?: min(effectiveMax, maxAvailable).coerceAtLeast(1)
         val scheduler = ChunkScheduler(chunks, effectiveMinChunk, startTarget)
+        log.i(
+            "width start=$startTarget cap=$effectiveMax chunks=${scheduler.totalChunks()} " +
+                "chunk=${effectiveMinChunk / 1024}KB buffer=${bufferSize / 1024}KB " +
+                "limit=${if (speedLimitBps > 0L) "${speedLimitBps / 1024}KB/s" else "none"}",
+        )
 
         val downloaded = AtomicLong(0L)
         val workers = mutableListOf<Job>()
@@ -271,7 +276,11 @@ class DownloadEngine(
                     val tail = length != null && remaining < length / 10
                     if (controller != null && !tail) {
                         val decision = controller.tick(speed, now)
-                        if (decision.action != ir.idm.core.ControllerAction.HOLD) {
+                        val action = decision.action
+                        // A settle window is bookkeeping, not news: it would double the log.
+                        if (action != ir.idm.core.ControllerAction.HOLD &&
+                            action != ir.idm.core.ControllerAction.SETTLE
+                        ) {
                             log.d("controller ${decision.action} -> ${decision.targetConnections} " +
                                 "(${String.format("%.2f", speed / 1048576)} MB/s)")
                         }

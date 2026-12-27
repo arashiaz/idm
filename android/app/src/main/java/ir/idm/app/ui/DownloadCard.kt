@@ -142,7 +142,9 @@ fun DownloadCard(
             Row(verticalAlignment = Alignment.Top) {
                 FileBadge(extensionOf(download.fileName), palette.first, palette.second)
                 Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                // The name gets the whole row: a chip on this line squeezed a 30-character
+                // file name into a mid-word break ("...all.a" / "pk").
+                Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
                     Text(
                         text = download.fileName,
                         style = MaterialTheme.typography.titleSmall,
@@ -156,9 +158,6 @@ fun DownloadCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Spacer(Modifier.width(8.dp))
-                StateChip(statusLabel, palette.first, palette.second)
-                Spacer(Modifier.width(4.dp))
             }
 
             Spacer(Modifier.height(10.dp))
@@ -212,9 +211,10 @@ fun DownloadCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                StateChip(statusLabel, palette.first, palette.second)
+                Spacer(Modifier.weight(1f))
                 when {
                     running -> {
                         FilledTonalButton(onClick = onPause) {
@@ -238,6 +238,8 @@ fun DownloadCard(
                     }
 
                     completed -> {
+                        // An APK is installed, not "opened": say the word the user expects.
+                        val apk = FileOpener.isApk(download.mimeType, download.fileName)
                         FilledTonalButton(onClick = onOpen, enabled = download.uri != null) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_open),
@@ -245,7 +247,11 @@ fun DownloadCard(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.action_open))
+                            Text(
+                                stringResource(
+                                    if (apk) R.string.action_install else R.string.action_open,
+                                ),
+                            )
                         }
                         if (download.uri != null) {
                             IconButton(onClick = onShare) {

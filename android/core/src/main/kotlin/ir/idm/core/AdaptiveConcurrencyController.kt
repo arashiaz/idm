@@ -11,7 +11,7 @@ import kotlin.math.min
  * trivially testable (`CoreSelfTest`), and it is the piece the Android engine relies
  * on to pick the number of parallel connections.
  */
-enum class ControllerAction { HOLD, WARMUP, INCREASE, DECREASE, PROBE, COOLDOWN }
+enum class ControllerAction { HOLD, WARMUP, SETTLE, INCREASE, DECREASE, PROBE, COOLDOWN }
 
 data class ControllerDecision(
     val targetConnections: Int,
@@ -26,6 +26,10 @@ data class ControllerDecision(
  * A throughput *gain* only means something after the width changed, so the loop is:
  *
  *  * steady state -> probe one connection wider, then measure;
+ *  * the window right after a widening is a *settle* window: a new socket still pays
+ *    for DNS/TLS, so its first window is diluted and judging it made the climb stall
+ *    (measured on the device: 0.78 MB/s with 5 of 8 connections on a per-connection
+ *    throttled host). The next window is compared against the pre-probe baseline;
  *  * probe paid off (> [gainThreshold]) -> keep it and keep climbing (jump two when
  *    the gain is large, which is the signature of a per-connection throttle);
  *  * probe did not pay off -> revert to the width that was fastest and stay there
@@ -46,6 +50,11 @@ class AdaptiveConcurrencyController(
     private val cooldownWindows: Int = 5,
     private val probeEveryWindows: Int = 1,
     private val warmupWindows: Int = 1,
+    /**
+     * Windows to wait after widening before the width is judged. One is enough: the new
+     * worker needs a handshake and its first read, and at 700ms windows that is most of one.
+     */
+    private val settleWindows: Int = 1,
 ) {
     private val minWidth: Int = minConnections.coerceAtLeast(1)
 
@@ -67,6 +76,8 @@ class AdaptiveConcurrencyController(
     private var cooldown: Int = 0
     private var previousWidth: Int = targetConnections
     private var pendingEvaluation: Boolean = false
+    // Windows still to skip before judging a fresh width.
+    private var settle: Int = 0
     // Ready to probe immediately so the first steady window can explore.
     private var sinceProbe: Int = probeEveryWindows
 
@@ -93,6 +104,13 @@ class AdaptiveConcurrencyController(
             return ControllerDecision(targetConnections, average, null, ControllerAction.WARMUP)
         }
 
+        if (settle > 0) {
+            // Do not touch previousAverage: the comparison that follows must be
+            // settled-window versus pre-probe steady state, not versus a diluted window.
+            settle -= 1
+            return ControllerDecision(targetConnections, average, null, ControllerAction.SETTLE)
+        }
+
         val previous = previousAverage
         val gain = if (previous == null || previous <= 0.0) null else average / previous - 1.0
         val action = decide(average, gain)
@@ -108,6 +126,7 @@ class AdaptiveConcurrencyController(
         bestTarget = targetConnections
         previousWidth = targetConnections
         pendingEvaluation = false
+        settle = 0
         cooldown = cooldownWindows
     }
 
@@ -130,6 +149,7 @@ class AdaptiveConcurrencyController(
                     previousWidth = targetConnections
                     targetConnections = min(cap, targetConnections + jump)
                     pendingEvaluation = true
+                    settle = settleWindows
                     return ControllerAction.INCREASE
                 }
                 sinceProbe = probeEveryWindows
@@ -167,6 +187,7 @@ class AdaptiveConcurrencyController(
             targetConnections += 1
             sinceProbe = 0
             pendingEvaluation = true
+            settle = settleWindows
             return ControllerAction.PROBE
         }
 
